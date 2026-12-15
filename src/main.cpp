@@ -229,6 +229,44 @@ void makeSheep(float x,float z){
     house.push_back({x-.58f,0,z-.88f,1.16f,1.55f,2.1f,0,0,0,true});
 }
 
+// Holstein cow, facing +Z. Black patches are part of the body mesh.
+void cowCoat(V center,V size,unsigned seed){
+    for(int j=0;j<6;++j)for(int i=0;i<12;++i){
+        bool black=((i>=1&&i<=3&&j>=2&&j<=4)||(i>=7&&i<=9&&j>=1&&j<=3)||(i>=10&&j>=4));
+        float k=.93f+.07f*float((i*17+j*13)%11)/10.f;
+        if(black)meshColor(.075f*k,.072f*k,.065f*k);
+        else meshColor(.96f*k,.94f*k,.88f*k);
+        quad(leafPoint(center,size,i,j,seed),leafPoint(center,size,i,j+1,seed),
+             leafPoint(center,size,i+1,j+1,seed),leafPoint(center,size,i+1,j,seed));
+    }
+}
+void makeCow(float x,float z){
+    meshPush();meshTranslate(x,0,z);
+    const V white{.96f,.94f,.89f}, black{.075f,.072f,.065f}, pink{.79f,.48f,.45f};
+    for(float lx:{-.48f,.48f})for(float lz:{-.85f,.78f}){
+        sheepPart({lx,.83f,lz},{.21f,.75f,.23f},white,11);
+        sheepPart({lx,.36f,lz},{.14f,.34f,.15f},black,12);
+        sheepPart({lx,.13f,lz},{.19f,.13f,.23f},black,15);
+    }
+    cowCoat({0,1.55f,0},{.76f,.78f,1.35f},23);
+    sheepPart({0,1.70f,.98f},{.48f,.62f,.58f},black,28);
+    sheepPart({0,1.91f,1.43f},{.43f,.53f,.49f},white,31);
+    sheepPart({0,1.61f,1.81f},{.43f,.26f,.26f},pink,36);
+    for(float side:{-1.f,1.f}){
+        sheepPart({side*.48f,2.08f,1.40f},{.29f,.14f,.20f},black,41);
+        sheepPart({side*.48f,2.09f,1.55f},{.20f,.08f,.06f},pink,42);
+        sheepPart({side*.27f,2.02f,1.78f},{.095f,.095f,.07f},black,43);
+        sheepPart({side*.18f,1.64f,2.035f},{.09f,.055f,.035f},black,44);
+        sheepPart({side*.28f,2.39f,1.35f},{.09f,.25f,.09f},{.78f,.72f,.59f},45);
+        sheepPart({side*.36f,2.57f,1.35f},{.07f,.12f,.07f},{.65f,.60f,.49f},46);
+    }
+    sheepPart({0,1.05f,-.63f},{.34f,.24f,.42f},pink,51);
+    sheepPart({0,1.22f,-1.32f},{.085f,.55f,.10f},black,52);
+    sheepPart({0,.72f,-1.36f},{.15f,.18f,.15f},black,53);
+    meshPop();
+    house.push_back({x-.78f,0,z-1.45f,1.56f,2.45f,3.55f,0,0,0,true});
+}
+
 #include "gpu_renderer.h"
 int main(int,char**){
     buildHouse();
@@ -244,6 +282,7 @@ int main(int,char**){
     }
     drawHouse();
     drawTrees();
+    makeCow(-3.5f,-5.5f);
     makeSheep(6.5f,3.5f);
     Uint32 staticCount=Uint32(sceneVertices.size());
     doorOpen=false;boxDraw(doorBlock());
