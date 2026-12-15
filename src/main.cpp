@@ -180,6 +180,44 @@ void drawTrees(){
     makeTree(-13,13,1.2f,113);
 }
 
+// Small faceted sheep, facing +Z. All geometry is baked once into the GPU mesh.
+void sheepPart(V center,V size,V color,unsigned seed,bool wool=false){
+    for(int j=0;j<6;++j)for(int i=0;i<12;++i){
+        float k=wool? .92f+.08f*float((seed+unsigned(i*31+j*17))%19)/18.f:1.f;
+        meshColor(color.x*k,color.y*k,color.z*k);
+        quad(leafPoint(center,size,i,j,seed),leafPoint(center,size,i,j+1,seed),
+             leafPoint(center,size,i+1,j+1,seed),leafPoint(center,size,i+1,j,seed));
+    }
+}
+void makeSheep(float x,float z){
+    meshPush();meshTranslate(x,0,z);
+    const V wool{.97f,.95f,.88f}, dark{.21f,.19f,.17f}, hoof{.09f,.08f,.07f};
+    // Four legs and darker hooves.
+    for(float lx:{-.34f,.34f})for(float lz:{-.53f,.53f}){
+        sheepPart({lx,.38f,lz},{.12f,.39f,.12f},dark,12);
+        sheepPart({lx,.10f,lz},{.14f,.10f,.16f},hoof,15);
+    }
+    sheepPart({0,.95f,0},{.59f,.60f,.88f},wool,23,true);
+    // Overlapping wool tufts soften the body silhouette.
+    for(int side:{-1,1})for(int i=0;i<3;++i){
+        sheepPart({side*.40f,1.08f,-.49f+i*.48f},{.27f,.32f,.33f},wool,31+i*7+side,true);
+    }
+    sheepPart({0,1.40f,.05f},{.39f,.23f,.64f},wool,42,true);
+    sheepPart({0,1.04f,-.87f},{.19f,.18f,.21f},wool,44,true);
+    // Neck, head, muzzle, ears and fleece cap.
+    sheepPart({0,1.19f,.64f},{.29f,.39f,.30f},wool,52,true);
+    sheepPart({0,1.32f,.91f},{.30f,.34f,.36f},dark,61);
+    sheepPart({0,1.19f,1.17f},{.23f,.19f,.19f},{.31f,.27f,.23f},65);
+    sheepPart({0,1.56f,.88f},{.29f,.15f,.28f},wool,69,true);
+    for(float side:{-1.f,1.f}){
+        sheepPart({side*.34f,1.43f,.92f},{.22f,.095f,.13f},dark,71);
+        sheepPart({side*.24f,1.42f,1.13f},{.065f,.065f,.045f},{.91f,.88f,.78f},74);
+        sheepPart({side*.255f,1.42f,1.166f},{.030f,.041f,.025f},{.025f,.025f,.022f},75);
+    }
+    meshPop();
+    house.push_back({x-.58f,0,z-.88f,1.16f,1.55f,2.1f,0,0,0,true});
+}
+
 #include "gpu_renderer.h"
 int main(int,char**){
     buildHouse();
@@ -195,6 +233,7 @@ int main(int,char**){
     }
     drawHouse();
     drawTrees();
+    makeSheep(6.5f,3.5f);
     Uint32 staticCount=Uint32(sceneVertices.size());
     doorOpen=false;boxDraw(doorBlock());
     Uint32 doorCount=Uint32(sceneVertices.size())-staticCount;
