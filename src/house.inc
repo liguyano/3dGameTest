@@ -9,7 +9,7 @@ void add(float x,float y,float z,float w,float h,float d,float r,float g,float b
 }
 void wood(float x,float y,float z,float w,float h,float d,bool solid=true){add(x,y,z,w,h,d,.43f,.25f,.12f,solid);}
 void plaster(float x,float y,float z,float w,float h,float d){add(x,y,z,w,h,d,.86f,.75f,.55f);}
-void stone(float x,float y,float z,float w,float h,float d){add(x,y,z,w,h,d,.48f,.49f,.46f);}
+void stone(float x,float y,float z,float w,float h,float d,bool solid=true){add(x,y,z,w,h,d,.48f,.49f,.46f,solid);}
 void boxDraw(const Block& b){
     glColor3f(b.r,b.g,b.b);glPushMatrix();
     glTranslatef(b.x+b.w/2,b.y,b.z+b.d/2);
