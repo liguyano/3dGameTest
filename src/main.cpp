@@ -269,6 +269,7 @@ void makeCow(float x,float z){
 
 #include "model_loader.inc"
 #include "gpu_renderer.h"
+#include "inventory.inc"
 int main(int,char**){
     if(!SDL_Init(SDL_INIT_VIDEO)){SDL_Log("%s",SDL_GetError());return 1;}
     buildHouse();
@@ -306,6 +307,12 @@ int main(int,char**){
     SDL_SetWindowRelativeMouseMode(w,true);
     V pos{0,eye,10};float yaw=0,pitch=0,vy=0; bool fly=false, grounded=true;
     bool running=true,locked=true,wire=false;
+    Inventory inventory;
+    auto toggleInventory=[&](){
+        if(inventory.open){if(!inventory.close())return;locked=true;}
+        else{inventory.open=true;locked=false;}
+        SDL_SetWindowRelativeMouseMode(w,locked);
+    };
     float sheepTime=0,actualX=6.5f,actualYaw=-pi/2;
     float logTime=0;
     Uint64 last=SDL_GetTicksNS(),lastAnimalTick=last;
@@ -333,6 +340,10 @@ int main(int,char**){
         while(SDL_PollEvent(&e)){
             if(e.type==SDL_EVENT_QUIT)running=false;
             if(e.type==SDL_EVENT_KEY_DOWN&&!e.key.repeat){
+                auto sc=e.key.scancode;
+                if(sc==SDL_SCANCODE_I||sc==SDL_SCANCODE_TAB||(inventory.open&&sc==SDL_SCANCODE_ESCAPE)){toggleInventory();continue;}
+                if(sc>=SDL_SCANCODE_1&&sc<=SDL_SCANCODE_9){inventory.select(int(sc-SDL_SCANCODE_1));continue;}
+                if(inventory.open)continue;
                 if(e.key.scancode==SDL_SCANCODE_ESCAPE){locked=!locked;SDL_SetWindowRelativeMouseMode(w,locked);}
                 if(e.key.scancode==SDL_SCANCODE_F1)wire=!wire;
                 if(e.key.scancode==SDL_SCANCODE_R){pos={0,eye,10};yaw=0;pitch=0;vy=0;}
@@ -341,10 +352,17 @@ int main(int,char**){
                 if(e.key.scancode==SDL_SCANCODE_E && std::hypot(pos.x-HX,pos.z-(HZ+4.8f))<3 && pos.y<3){doorOpen=!doorOpen;if(blocked(pos.x,pos.y-eye,pos.z))doorOpen=!doorOpen;}
                 if(e.key.scancode==SDL_SCANCODE_SPACE && grounded && !fly){vy=5.0f;grounded=false;}
             }
-            if(e.type==SDL_EVENT_MOUSE_MOTION&&locked){
+            if(e.type==SDL_EVENT_MOUSE_WHEEL && !inventory.open){if(e.wheel.y>0)inventory.scroll(1);else if(e.wheel.y<0)inventory.scroll(-1);}
+            if(inventory.open&&(e.type==SDL_EVENT_MOUSE_MOTION||e.type==SDL_EVENT_MOUSE_BUTTON_DOWN)){
+                int ww=0,hh=0;SDL_GetWindowSize(w,&ww,&hh);
+                float mx=0,my=0;SDL_GetMouseState(&mx,&my);inventory.pointer(mx,my,ww,hh);
+                if(e.type==SDL_EVENT_MOUSE_BUTTON_DOWN&&(e.button.button==SDL_BUTTON_LEFT||e.button.button==SDL_BUTTON_RIGHT))inventory.click(e.button.button==SDL_BUTTON_RIGHT);
+            }
+            if(e.type==SDL_EVENT_MOUSE_MOTION&&locked&&!inventory.open){
                 yaw+=e.motion.xrel*.12f;pitch=std::clamp(pitch-e.motion.yrel*.12f,-89.f,89.f);
             }
         }
+        if(!inventory.open){
         const bool* k=SDL_GetKeyboardState(nullptr);
         float a=yaw*pi/180, f=float(k[SDL_SCANCODE_W])-float(k[SDL_SCANCODE_S]),s=float(k[SDL_SCANCODE_D])-float(k[SDL_SCANCODE_A]);
         float len=std::max(1.f,std::sqrt(f*f+s*s)),speed=(k[SDL_SCANCODE_LSHIFT]?10.f:5.f)*dt/len;
@@ -362,7 +380,11 @@ int main(int,char**){
             else if(vy>0 && blocked(pos.x,next,pos.z)){vy=0;grounded=false;}
             else {pos.y=next+eye;grounded=false;}
         }
-        if(!renderer.render(pos,yaw,pitch,wire,terrainCount,staticCount,doorCount,doorOpen,sheepStart,sheepCount,legStart,legCount,actualX,actualYaw,gait)){
+        }
+        int uiW=0,uiH=0;SDL_GetWindowSize(w,&uiW,&uiH);
+        if(inventory.open){float mx=0,my=0;SDL_GetMouseState(&mx,&my);inventory.pointer(mx,my,uiW,uiH);}
+        const auto& uiMesh=inventory.draw(uiW,uiH);
+        if(!renderer.render(pos,yaw,pitch,wire,terrainCount,staticCount,doorCount,doorOpen,sheepStart,sheepCount,legStart,legCount,actualX,actualYaw,gait,uiMesh)){
             SDL_Log("SDL_GPU rendering failed: %s",SDL_GetError());running=false;
         }
     }
