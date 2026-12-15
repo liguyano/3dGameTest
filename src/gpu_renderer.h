@@ -16,17 +16,32 @@ cbuffer Camera : register(b0, space1) {
     float4 upAxis;
     float4 forwardAxis;
     float4 projection;
+    float4 animal; // x,z,yaw, enabled
+    float4 joint; // local pivot x,y,z, swing angle
 };
 struct VSInput { float3 pos:TEXCOORD0; float3 normal:TEXCOORD1; float3 color:TEXCOORD2; };
 struct VSOutput { float4 pos:SV_Position; float3 normal:TEXCOORD0; float3 color:TEXCOORD1; };
 VSOutput VSMain(VSInput i) {
     VSOutput o;
-    float3 p=i.pos-eyePosition.xyz;
+    float3 worldPos=i.pos;
+    float3 normal=i.normal;
+    if(animal.w>0.5){
+        float3 q=i.pos-float3(6.5,0,3.5);
+        float3 pivot=joint.xyz;
+        float3 v=q-pivot;
+        float s=sin(joint.w),c=cos(joint.w);
+        q=pivot+float3(v.x,c*v.y-s*v.z,s*v.y+c*v.z);
+        normal=float3(normal.x,c*normal.y-s*normal.z,s*normal.y+c*normal.z);
+        s=sin(animal.z);c=cos(animal.z);
+        worldPos=float3(animal.x+c*q.x+s*q.z,q.y,animal.y-s*q.x+c*q.z);
+        normal=float3(c*normal.x+s*normal.z,normal.y,-s*normal.x+c*normal.z);
+    }
+    float3 p=worldPos-eyePosition.xyz;
     float z=dot(p,forwardAxis.xyz);
     o.pos=float4(dot(p,rightAxis.xyz)*projection.x,
                  dot(p,upAxis.xyz)*projection.y,
                  z*projection.z+projection.w,z);
-    o.normal=i.normal;
+    o.normal=normal;
     o.color=i.color;
     return o;
 }
@@ -180,7 +195,7 @@ public:
         SDL_Log("Static GPU mesh: %u vertices, %u bytes (one upload)",Uint32(mesh.size()),bytes);
         return ok;
     }
-    bool render(V pos,float yaw,float pitch,bool wire,Uint32 groundCount,Uint32 staticCount,Uint32 doorCount,bool open){
+    bool render(V pos,float yaw,float pitch,bool wire,Uint32 groundCount,Uint32 staticCount,Uint32 doorCount,bool open,Uint32 sheepStart,Uint32 sheepCount,const Uint32* legStart,const Uint32* legCount,float sheepZ,float sheepYaw,float gait){
         auto* cmd=SDL_AcquireGPUCommandBuffer(device);
         if(!cmd)return false;
         SDL_GPUTexture* back=nullptr;Uint32 w=0,h=0;
@@ -193,7 +208,7 @@ public:
         float sy=std::sin(a),cy=std::cos(a),sp=std::sin(b),cp=std::cos(b);
         constexpr float n=.1f,f=150.f;
         float scale=1/std::tan(60.f*pi/360.f);
-        const float camera[20]={pos.x,pos.y,pos.z,0,cy,0,sy,0,
+        float camera[28]={pos.x,pos.y,pos.z,0,cy,0,sy,0,
             -sy*sp,cp,cy*sp,0,sy*cp,sp,-cy*cp,0,
             scale*float(h)/float(w),scale,f/(f-n),-n*f/(f-n)};
         SDL_GPUColorTargetInfo color{};color.texture=back;
@@ -208,8 +223,20 @@ public:
         SDL_BindGPUVertexBuffers(pass,0,&binding,1);
         SDL_DrawGPUPrimitives(pass,groundCount,1,0,0);
         if(wire&&lines)SDL_BindGPUGraphicsPipeline(pass,lines);
-        SDL_DrawGPUPrimitives(pass,staticCount-groundCount,1,groundCount,0);
+        SDL_DrawGPUPrimitives(pass,sheepStart-groundCount,1,groundCount,0);
         SDL_DrawGPUPrimitives(pass,doorCount,1,staticCount+(open?doorCount:0),0);
+        // Per-part rigid animation: only small uniforms change, no vertex re-upload.
+        camera[20]=6.5f;camera[21]=sheepZ;camera[22]=sheepYaw;camera[23]=1;
+        for(int i=0;i<4;++i){
+            camera[24]=i<2?-.34f:.34f;camera[25]=.73f;camera[26]=(i%2==0)?-.53f:.53f;
+            camera[27]=(i==0||i==3)?gait:-gait;
+            SDL_PushGPUVertexUniformData(cmd,0,camera,sizeof(camera));
+            SDL_DrawGPUPrimitives(pass,legCount[i],1,legStart[i],0);
+        }
+        camera[24]=camera[25]=camera[26]=camera[27]=0;
+        SDL_PushGPUVertexUniformData(cmd,0,camera,sizeof(camera));
+        Uint32 bodyStart=legStart[3]+legCount[3];
+        SDL_DrawGPUPrimitives(pass,sheepStart+sheepCount-bodyStart,1,bodyStart,0);
         SDL_EndGPURenderPass(pass);
         return SDL_SubmitGPUCommandBuffer(cmd);
     }
