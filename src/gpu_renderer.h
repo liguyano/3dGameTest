@@ -1,0 +1,216 @@
+#pragma once
+// SDL_GPU / D3D12 renderer. Included after the scene's V and Vertex types.
+#include <SDL3/SDL_gpu.h>
+#include <SDL3/SDL_loadso.h>
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <d3dcompiler.h>
+#include <cstddef>
+#include <cstring>
+
+static const char* shaderSource=R"HLSL(
+cbuffer Camera : register(b0, space1) {
+    float4 eyePosition;
+    float4 rightAxis;
+    float4 upAxis;
+    float4 forwardAxis;
+    float4 projection;
+};
+struct VSInput { float3 pos:TEXCOORD0; float3 normal:TEXCOORD1; float3 color:TEXCOORD2; };
+struct VSOutput { float4 pos:SV_Position; float3 normal:TEXCOORD0; float3 color:TEXCOORD1; };
+VSOutput VSMain(VSInput i) {
+    VSOutput o;
+    float3 p=i.pos-eyePosition.xyz;
+    float z=dot(p,forwardAxis.xyz);
+    o.pos=float4(dot(p,rightAxis.xyz)*projection.x,
+                 dot(p,upAxis.xyz)*projection.y,
+                 z*projection.z+projection.w,z);
+    o.normal=i.normal;
+    o.color=i.color;
+    return o;
+}
+float4 PSMain(VSOutput i):SV_Target0 {
+    float3 light=normalize(float3(-3,8,5));
+    float diffuse=saturate(dot(normalize(i.normal),light));
+    return float4(saturate(i.color*(0.42+0.72*diffuse)),1);
+}
+)HLSL";
+
+class GpuRenderer {
+    SDL_Window* window=nullptr;
+    SDL_GPUDevice* device=nullptr;
+    SDL_GPUBuffer* vertices=nullptr;
+    SDL_GPUTexture* depth=nullptr;
+    SDL_GPUGraphicsPipeline* solid=nullptr;
+    SDL_GPUGraphicsPipeline* lines=nullptr;
+    Uint32 depthWidth=0,depthHeight=0;
+    bool claimed=false;
+    SDL_GPUTextureFormat depthFormat=SDL_GPU_TEXTUREFORMAT_D32_FLOAT;
+    SDL_GPUShader* compile(SDL_SharedObject* dll,bool vertex){
+        auto compiler=reinterpret_cast<decltype(&D3DCompile)>(SDL_LoadFunction(dll,"D3DCompile"));
+        if(!compiler){SDL_Log("D3DCompile not found: %s",SDL_GetError());return nullptr;}
+        ID3DBlob *bytecode=nullptr,*errors=nullptr;
+        HRESULT hr=compiler(shaderSource,std::strlen(shaderSource),"scene.hlsl",nullptr,nullptr,
+            vertex?"VSMain":"PSMain",vertex?"vs_5_1":"ps_5_1",
+            D3DCOMPILE_ENABLE_STRICTNESS|D3DCOMPILE_OPTIMIZATION_LEVEL3,0,&bytecode,&errors);
+        if(errors){
+            SDL_Log("HLSL: %.*s",int(errors->GetBufferSize()),static_cast<const char*>(errors->GetBufferPointer()));
+            errors->Release();
+        }
+        if(FAILED(hr)||!bytecode){
+            SDL_Log("HLSL compilation failed: 0x%08lx",static_cast<unsigned long>(hr));
+            if(bytecode)bytecode->Release();
+            return nullptr;
+        }
+        SDL_GPUShaderCreateInfo info{};
+        info.code=static_cast<const Uint8*>(bytecode->GetBufferPointer());
+        info.code_size=bytecode->GetBufferSize();
+        info.entrypoint=vertex?"VSMain":"PSMain";
+        info.format=SDL_GPU_SHADERFORMAT_DXBC;
+        info.stage=vertex?SDL_GPU_SHADERSTAGE_VERTEX:SDL_GPU_SHADERSTAGE_FRAGMENT;
+        info.num_uniform_buffers=vertex?1:0;
+        SDL_GPUShader* shader=SDL_CreateGPUShader(device,&info);
+        bytecode->Release();
+        return shader;
+    }
+    SDL_GPUGraphicsPipeline* makePipeline(SDL_GPUShader* vs,SDL_GPUShader* ps,bool wire){
+        SDL_GPUVertexBufferDescription desc{};
+        desc.slot=0;desc.pitch=sizeof(Vertex);desc.input_rate=SDL_GPU_VERTEXINPUTRATE_VERTEX;
+        SDL_GPUVertexAttribute attributes[3]{};
+        for(Uint32 i=0;i<3;++i){
+            attributes[i].location=i;attributes[i].buffer_slot=0;
+            attributes[i].format=SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3;
+        }
+        attributes[0].offset=offsetof(Vertex,pos);
+        attributes[1].offset=offsetof(Vertex,normal);
+        attributes[2].offset=offsetof(Vertex,color);
+        SDL_GPUColorTargetDescription target{};
+        target.format=SDL_GetGPUSwapchainTextureFormat(device,window);
+        SDL_GPUGraphicsPipelineCreateInfo p{};
+        p.vertex_shader=vs;p.fragment_shader=ps;
+        p.vertex_input_state.vertex_buffer_descriptions=&desc;
+        p.vertex_input_state.num_vertex_buffers=1;
+        p.vertex_input_state.vertex_attributes=attributes;
+        p.vertex_input_state.num_vertex_attributes=3;
+        p.primitive_type=SDL_GPU_PRIMITIVETYPE_TRIANGLELIST;
+        p.rasterizer_state.fill_mode=wire?SDL_GPU_FILLMODE_LINE:SDL_GPU_FILLMODE_FILL;
+        p.rasterizer_state.cull_mode=SDL_GPU_CULLMODE_NONE;
+        p.rasterizer_state.front_face=SDL_GPU_FRONTFACE_COUNTER_CLOCKWISE;
+        p.rasterizer_state.enable_depth_clip=true;
+        p.multisample_state.sample_count=SDL_GPU_SAMPLECOUNT_1;
+        p.depth_stencil_state.compare_op=SDL_GPU_COMPAREOP_LESS;
+        p.depth_stencil_state.enable_depth_test=true;
+        p.depth_stencil_state.enable_depth_write=true;
+        p.target_info.color_target_descriptions=&target;
+        p.target_info.num_color_targets=1;
+        p.target_info.has_depth_stencil_target=true;
+        p.target_info.depth_stencil_format=depthFormat;
+        return SDL_CreateGPUGraphicsPipeline(device,&p);
+    }
+    bool resizeDepth(Uint32 w,Uint32 h){
+        if(depth&&w==depthWidth&&h==depthHeight)return true;
+        SDL_GPUTextureCreateInfo info{};
+        info.type=SDL_GPU_TEXTURETYPE_2D;info.format=depthFormat;
+        info.usage=SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET;
+        info.width=w;info.height=h;info.layer_count_or_depth=1;
+        info.num_levels=1;info.sample_count=SDL_GPU_SAMPLECOUNT_1;
+        auto* next=SDL_CreateGPUTexture(device,&info);
+        if(!next)return false;
+        if(depth)SDL_ReleaseGPUTexture(device,depth);
+        depth=next;depthWidth=w;depthHeight=h;return true;
+    }
+public:
+    GpuRenderer()=default;
+    GpuRenderer(const GpuRenderer&)=delete;
+    GpuRenderer& operator=(const GpuRenderer&)=delete;
+    ~GpuRenderer(){shutdown();}
+    void shutdown(){
+        if(!device)return;
+        SDL_WaitForGPUIdle(device);
+        if(depth)SDL_ReleaseGPUTexture(device,depth);
+        if(vertices)SDL_ReleaseGPUBuffer(device,vertices);
+        if(solid)SDL_ReleaseGPUGraphicsPipeline(device,solid);
+        if(lines)SDL_ReleaseGPUGraphicsPipeline(device,lines);
+        if(claimed)SDL_ReleaseWindowFromGPUDevice(device,window);
+        SDL_DestroyGPUDevice(device);device=nullptr;
+    }
+    bool init(SDL_Window* w,const std::vector<Vertex>& mesh){
+        window=w;
+        device=SDL_CreateGPUDevice(SDL_GPU_SHADERFORMAT_DXBC,false,"direct3d12");
+        if(!device)return false;
+        if(!SDL_ClaimWindowForGPUDevice(device,w))return false;
+        claimed=true;
+        SDL_Log("SDL_GPU backend: %s",SDL_GetGPUDeviceDriver(device));
+        SDL_SetWindowTitle(w,"3dGameTest | SDL_GPU / D3D12 | H house / E door / F2 fly");
+        if(!SDL_GPUTextureSupportsFormat(device,depthFormat,SDL_GPU_TEXTURETYPE_2D,SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET))
+            depthFormat=SDL_GPU_TEXTUREFORMAT_D16_UNORM;
+        auto* dll=SDL_LoadObject("d3dcompiler_47.dll");
+        if(!dll)return false;
+        auto* vs=compile(dll,true);
+        auto* ps=compile(dll,false);
+        SDL_UnloadObject(dll);
+        if(vs&&ps){
+            solid=makePipeline(vs,ps,false);
+            if(solid)lines=makePipeline(vs,ps,true);
+        }
+        if(vs)SDL_ReleaseGPUShader(device,vs);
+        if(ps)SDL_ReleaseGPUShader(device,ps);
+        if(!solid)return false;
+        if(!lines)SDL_Log("Wireframe unavailable; F1 will use solid rendering.");
+        Uint32 bytes=Uint32(mesh.size()*sizeof(Vertex));
+        SDL_GPUBufferCreateInfo b{};b.usage=SDL_GPU_BUFFERUSAGE_VERTEX;b.size=bytes;
+        vertices=SDL_CreateGPUBuffer(device,&b);
+        if(!vertices)return false;
+        SDL_GPUTransferBufferCreateInfo t{};t.usage=SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;t.size=bytes;
+        auto* transfer=SDL_CreateGPUTransferBuffer(device,&t);
+        if(!transfer)return false;
+        void* data=SDL_MapGPUTransferBuffer(device,transfer,false);
+        if(!data){SDL_ReleaseGPUTransferBuffer(device,transfer);return false;}
+        std::memcpy(data,mesh.data(),bytes);SDL_UnmapGPUTransferBuffer(device,transfer);
+        auto* cmd=SDL_AcquireGPUCommandBuffer(device);
+        if(!cmd){SDL_ReleaseGPUTransferBuffer(device,transfer);return false;}
+        auto* copy=SDL_BeginGPUCopyPass(cmd);
+        SDL_GPUTransferBufferLocation src{};src.transfer_buffer=transfer;
+        SDL_GPUBufferRegion dst{};dst.buffer=vertices;dst.size=bytes;
+        SDL_UploadToGPUBuffer(copy,&src,&dst,false);
+        SDL_EndGPUCopyPass(copy);
+        bool ok=SDL_SubmitGPUCommandBuffer(cmd);
+        SDL_ReleaseGPUTransferBuffer(device,transfer);
+        SDL_Log("Static GPU mesh: %u vertices, %u bytes (one upload)",Uint32(mesh.size()),bytes);
+        return ok;
+    }
+    bool render(V pos,float yaw,float pitch,bool wire,Uint32 groundCount,Uint32 staticCount,Uint32 doorCount,bool open){
+        auto* cmd=SDL_AcquireGPUCommandBuffer(device);
+        if(!cmd)return false;
+        SDL_GPUTexture* back=nullptr;Uint32 w=0,h=0;
+        if(!SDL_WaitAndAcquireGPUSwapchainTexture(cmd,window,&back,&w,&h)){
+            SDL_CancelGPUCommandBuffer(cmd);return false;
+        }
+        if(!back)return SDL_SubmitGPUCommandBuffer(cmd);
+        if(!resizeDepth(w,h)){SDL_SubmitGPUCommandBuffer(cmd);return false;}
+        float a=yaw*pi/180.f,b=pitch*pi/180.f;
+        float sy=std::sin(a),cy=std::cos(a),sp=std::sin(b),cp=std::cos(b);
+        constexpr float n=.1f,f=150.f;
+        float scale=1/std::tan(60.f*pi/360.f);
+        const float camera[20]={pos.x,pos.y,pos.z,0,cy,0,sy,0,
+            -sy*sp,cp,cy*sp,0,sy*cp,sp,-cy*cp,0,
+            scale*float(h)/float(w),scale,f/(f-n),-n*f/(f-n)};
+        SDL_GPUColorTargetInfo color{};color.texture=back;
+        color.clear_color={.53f,.78f,.95f,1};color.load_op=SDL_GPU_LOADOP_CLEAR;color.store_op=SDL_GPU_STOREOP_STORE;
+        SDL_GPUDepthStencilTargetInfo d{};d.texture=depth;d.clear_depth=1;
+        d.load_op=SDL_GPU_LOADOP_CLEAR;d.store_op=SDL_GPU_STOREOP_DONT_CARE;
+        d.stencil_load_op=SDL_GPU_LOADOP_DONT_CARE;d.stencil_store_op=SDL_GPU_STOREOP_DONT_CARE;d.cycle=true;
+        SDL_PushGPUVertexUniformData(cmd,0,camera,sizeof(camera));
+        auto* pass=SDL_BeginGPURenderPass(cmd,&color,1,&d);
+        SDL_BindGPUGraphicsPipeline(pass,solid);
+        SDL_GPUBufferBinding binding{};binding.buffer=vertices;
+        SDL_BindGPUVertexBuffers(pass,0,&binding,1);
+        SDL_DrawGPUPrimitives(pass,groundCount,1,0,0);
+        if(wire&&lines)SDL_BindGPUGraphicsPipeline(pass,lines);
+        SDL_DrawGPUPrimitives(pass,staticCount-groundCount,1,groundCount,0);
+        SDL_DrawGPUPrimitives(pass,doorCount,1,staticCount+(open?doorCount:0),0);
+        SDL_EndGPURenderPass(pass);
+        return SDL_SubmitGPUCommandBuffer(cmd);
+    }
+};
