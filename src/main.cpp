@@ -189,13 +189,20 @@ void sheepPart(V center,V size,V color,unsigned seed,bool wool=false){
              leafPoint(center,size,i+1,j+1,seed),leafPoint(center,size,i+1,j,seed));
     }
 }
+Uint32 sheepStart=0,sheepCount=0;
+Uint32 legStart[4]{},legCount[4]{};
+size_t sheepCollider=0;
 void makeSheep(float x,float z){
+    sheepStart=Uint32(sceneVertices.size());
+    int leg=0;
     meshPush();meshTranslate(x,0,z);
     const V wool{.97f,.95f,.88f}, dark{.21f,.19f,.17f}, hoof{.09f,.08f,.07f};
     // Four legs and darker hooves.
     for(float lx:{-.34f,.34f})for(float lz:{-.53f,.53f}){
+        legStart[leg]=Uint32(sceneVertices.size());
         sheepPart({lx,.38f,lz},{.12f,.39f,.12f},dark,12);
         sheepPart({lx,.10f,lz},{.14f,.10f,.16f},hoof,15);
+        legCount[leg]=Uint32(sceneVertices.size())-legStart[leg];++leg;
     }
     sheepPart({0,.95f,0},{.59f,.60f,.88f},wool,23,true);
     // Overlapping wool tufts soften the body silhouette.
@@ -215,6 +222,8 @@ void makeSheep(float x,float z){
         sheepPart({side*.255f,1.42f,1.166f},{.030f,.041f,.025f},{.025f,.025f,.022f},75);
     }
     meshPop();
+    sheepCount=Uint32(sceneVertices.size())-sheepStart;
+    sheepCollider=house.size();
     house.push_back({x-.58f,0,z-.88f,1.16f,1.55f,2.1f,0,0,0,true});
 }
 
@@ -251,9 +260,24 @@ int main(int,char**){
     SDL_SetWindowRelativeMouseMode(w,true);
     V pos{0,eye,10};float yaw=0,pitch=0,vy=0; bool fly=false, grounded=true;
     bool running=true,locked=true,wire=false;
+    float sheepTime=0;
     Uint64 last=SDL_GetTicksNS();
     while(running){
         Uint64 now=SDL_GetTicksNS();float dt=std::min(.05f,float(now-last)*1e-9f);last=now;
+        sheepTime+=dt;
+        // Smooth alternating walk and rest, along a small out-and-back route.
+        float cycle=std::fmod(sheepTime,16.f);
+        float travel=cycle<6?cycle:cycle<8?6:cycle<14?14-cycle:0;
+        float sheepZ=3.5f+.45f*travel;
+        float sheepYaw=cycle<8?0.f:pi;
+        bool walking=cycle<6||(cycle>=8&&cycle<14);
+        float gait=walking?std::sin(sheepTime*8.f)*.35f:0.f;
+        Block candidate=house[sheepCollider];
+        candidate.z=sheepZ-1.1f;candidate.d=2.2f;
+        // Freeze the animal rather than move its collision volume into the player.
+        static float actualZ=3.5f, actualYaw=0;
+        if(!overlap(candidate,pos.x,pos.z)||pos.y-eye>1.6f){actualZ=sheepZ;actualYaw=sheepYaw;house[sheepCollider]=candidate;}
+        else gait=0;
         SDL_Event e;
         while(SDL_PollEvent(&e)){
             if(e.type==SDL_EVENT_QUIT)running=false;
@@ -287,7 +311,7 @@ int main(int,char**){
             else if(vy>0 && blocked(pos.x,next,pos.z)){vy=0;grounded=false;}
             else {pos.y=next+eye;grounded=false;}
         }
-        if(!renderer.render(pos,yaw,pitch,wire,terrainCount,staticCount,doorCount,doorOpen)){
+        if(!renderer.render(pos,yaw,pitch,wire,terrainCount,staticCount,doorCount,doorOpen,sheepStart,sheepCount,legStart,legCount,actualZ,actualYaw,gait)){
             SDL_Log("SDL_GPU rendering failed: %s",SDL_GetError());running=false;
         }
     }
