@@ -122,6 +122,64 @@ void drawStoneRoad(){
     roadSection(HX-1.35f,HZ+5.0f,2.7f,7.0f-(HZ+5.0f),true);
 }
 
+// Low-poly trees: tapered branching trunks and irregular faceted leaf clusters.
+V plus(V a,V b){return {a.x+b.x,a.y+b.y,a.z+b.z};}
+V times(V a,float s){return {a.x*s,a.y*s,a.z*s};}
+V unit(V a){float l=std::sqrt(a.x*a.x+a.y*a.y+a.z*a.z);return times(a,1.f/l);}
+void branchMesh(V a,V b,float r0,float r1){
+    V axis=unit(sub(b,a));
+    V u=unit(cross(axis,std::abs(axis.y)>.9f?V{1,0,0}:V{0,1,0}));
+    V v=cross(axis,u);
+    for(int i=0;i<10;++i){
+        float t=2*pi*i/10,s=2*pi*(i+1)/10;
+        V p=plus(times(u,std::cos(t)),times(v,std::sin(t)));
+        V q=plus(times(u,std::cos(s)),times(v,std::sin(s)));
+        float shade=.82f+.18f*float(i%3)/2;
+        meshColor(.43f*shade,.26f*shade,.13f*shade);
+        quad(plus(a,times(p,r0)),plus(a,times(q,r0)),plus(b,times(q,r1)),plus(b,times(p,r1)));
+        tri(b,plus(b,times(p,r1)),plus(b,times(q,r1)));
+    }
+}
+V leafPoint(V c,V size,int i,int j,unsigned seed){
+    float a=2*pi*(i%12)/12,b=-pi/2+pi*j/6;
+    unsigned h=seed^((unsigned(i%12)+1)*73856093u)^((unsigned(j)+1)*19349663u);
+    float k=(j==0||j==6)?1.f:.86f+.28f*float(h%101)/100;
+    return {c.x+size.x*std::cos(b)*std::cos(a)*k,c.y+size.y*std::sin(b)*k,c.z+size.z*std::cos(b)*std::sin(a)*k};
+}
+void leafCluster(V c,V size,unsigned seed){
+    for(int j=0;j<6;++j)for(int i=0;i<12;++i){
+        unsigned h=seed+unsigned(i*97+j*173);
+        float k=.85f+.28f*float(h%23)/22;
+        meshColor(.19f*k,.48f*k,.12f*k);
+        quad(leafPoint(c,size,i,j,seed),leafPoint(c,size,i,j+1,seed),
+             leafPoint(c,size,i+1,j+1,seed),leafPoint(c,size,i+1,j,seed));
+    }
+}
+void makeTree(float x,float z,float s,unsigned seed){
+    meshPush();meshTranslate(x,0,z);meshScale(s,s,s);
+    branchMesh({0,0,0},{.08f,2.7f,0},.30f,.19f);
+    branchMesh({.08f,2.7f,0},{.22f,4.6f,.10f},.19f,.07f);
+    for(int i=0;i<5;++i){
+        float a=2*pi*i/5+float(seed%13)*.13f;
+        V end{1.25f*std::cos(a),3.6f+.3f*(i%2),1.25f*std::sin(a)};
+        branchMesh({.08f,2.1f+.14f*i,0},end,.11f,.035f);
+        leafCluster(plus(end,{0,.45f,0}),{1.12f,1.18f,1.12f},seed+unsigned(i)*61u);
+    }
+    leafCluster({.2f,4.8f,.1f},{1.35f,1.5f,1.35f},seed+77u);
+    meshPop();
+    // Reuse existing collision blocks; add only after house mesh is baked.
+    house.push_back({x-.30f*s,0,z-.30f*s,.60f*s,2.7f*s,.60f*s,.43f,.26f,.13f,true});
+}
+void drawTrees(){
+    makeTree(-5,6,1.0f,17);
+    makeTree(4,12,.85f,29);
+    makeTree(14,5,1.15f,43);
+    makeTree(18,-5,1.0f,61);
+    makeTree(3,-13,1.1f,73);
+    makeTree(-10,-5,.95f,97);
+    makeTree(-13,13,1.2f,113);
+}
+
 #include "gpu_renderer.h"
 int main(int,char**){
     buildHouse();
@@ -136,6 +194,7 @@ int main(int,char**){
         meshPop();
     }
     drawHouse();
+    drawTrees();
     Uint32 staticCount=Uint32(sceneVertices.size());
     doorOpen=false;boxDraw(doorBlock());
     Uint32 doorCount=Uint32(sceneVertices.size())-staticCount;
