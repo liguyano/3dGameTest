@@ -1,17 +1,17 @@
 # 3dGameTest
 
-A minimal C++17 SDL3 + OpenGL 2.1 3D sandbox with grass terrain, five primitives, directional lighting and a free camera.
+C++17 procedural 3D sandbox using SDL3 GPU and Direct3D 12 on Windows. Grass, flagstone road, primitives and walkable two-storey house are baked into a static GPU vertex buffer. Door meshes for both states are uploaded at startup. Camera and collision remain on CPU; HLSL performs projection and directional lighting on GPU.
 
 ## Build (Windows / MinGW)
 
-Place the SDL3 source distribution in `SDL3-3.4.2/` beside `CMakeLists.txt`, or provide an installed SDL3 CMake package via `SDL3_DIR`.
+Use the local SDL3 3.4.2 MinGW development SDK at `SDL3-3.4.2/x86_64-w64-mingw32`. Requires a Direct3D 12 capable GPU/driver and Windows `d3dcompiler_47.dll`; shaders compile at startup, no DXC setup needed.
 
 ```powershell
 cmake -S . -B build -G "MinGW Makefiles"
-cmake --build build -j
+cmake --build build -j 8
 .\build\3dGameTest.exe
 ```
 
-Controls: WASD move, mouse look, Space rise, Left Ctrl descend, Left Shift sprint, F1 wireframe, R reset, Escape toggle mouse capture. Close the window to quit.
+The console logs the SDL_GPU backend and uploaded vertex count. Controls: WASD, mouse, Space jump, Shift sprint, H house, E door, F1 wireframe (if supported), F2 fly (Space/Ctrl up/down), R reset, Escape mouse capture. Close the window to quit.
 
-Requires an OpenGL compatibility context. The initial grass is procedural colored geometry, not a texture. No physics or collisions yet.
+This is an experimental Windows renderer; no textures, shadow maps or performance benchmark yet.
