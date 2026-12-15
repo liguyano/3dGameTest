@@ -51,3 +51,25 @@ elseif(WIN32 AND TARGET SDL3::SDL3-shared)
         $<TARGET_FILE:SDL3::SDL3-shared> $<TARGET_FILE_DIR:3dGameTest>
         VERBATIM)
 endif()
+
+# Header-only glTF parser. Prefer a locally supplied header, otherwise fetch v1.15.
+set(CGLTF_INCLUDE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party/cgltf")
+if(NOT EXISTS "${CGLTF_INCLUDE_DIR}/cgltf.h")
+    include(FetchContent)
+    FetchContent_Declare(cgltf
+        GIT_REPOSITORY https://github.com/jkuhlmann/cgltf.git
+        GIT_TAG v1.15
+        GIT_SHALLOW TRUE)
+    FetchContent_GetProperties(cgltf)
+    if(NOT cgltf_POPULATED)
+        FetchContent_Populate(cgltf)
+    endif()
+    set(CGLTF_INCLUDE_DIR "${cgltf_SOURCE_DIR}")
+endif()
+target_include_directories(3dGameTest PRIVATE "${CGLTF_INCLUDE_DIR}")
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/assets")
+    add_custom_command(TARGET 3dGameTest POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_directory
+        "${CMAKE_CURRENT_SOURCE_DIR}/assets" "$<TARGET_FILE_DIR:3dGameTest>/assets"
+        VERBATIM)
+endif()
