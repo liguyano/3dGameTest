@@ -3,3 +3,7 @@ SDL3/
 *.exe
 *.dll
 CMakeUserPresets.json
+
+SDL3-*/
+SDL3_image-*/
+SDL3_ttf-*/
