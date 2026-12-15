@@ -60,6 +60,49 @@ void ground(){
     }glEnd();
 }
 #include "house.inc"
+
+// Low-profile beveled flagstones, laid in staggered rows.
+void flagstone(float x,float z,float w,float d,unsigned seed){
+    float h=.035f+float(seed%19)*.001f, bevel=.045f;
+    float shade=.43f+float(seed%29)*.005f;
+    V a{x, .006f,z},b{x+w,.006f,z},c{x+w,.006f,z+d},e{x,.006f,z+d};
+    V A{x+bevel,h,z+bevel},B{x+w-bevel,h,z+bevel};
+    V C{x+w-bevel,h,z+d-bevel},D{x+bevel,h,z+d-bevel};
+    glBegin(GL_TRIANGLES);
+    glColor3f(shade*.77f,shade*.78f,shade*.76f);
+    quad(a,A,B,b);quad(b,B,C,c);quad(c,C,D,e);quad(e,D,A,a);
+    glColor3f(shade,shade*1.015f,shade*.98f);
+    quad(A,D,C,B);
+    glEnd();
+}
+void roadSection(float x,float z,float width,float length,bool alongZ){
+    // Dark grout bed beneath all individual stones.
+    glColor3f(.24f,.25f,.23f);
+    glBegin(GL_TRIANGLES);
+    quad({x,.004f,z},{x,.004f,z+length},{x+width,.004f,z+length},{x+width,.004f,z});
+    glEnd();
+    const float span=alongZ?width:length, run=alongZ?length:width;
+    constexpr float gap=.035f;
+    int row=0;
+    for(float t=0;t<run-.01f;t+=.58f,++row){
+        float depth=std::min(.58f,run-t);
+        if(depth<.15f)break;
+        int col=0;
+        for(float s=(row%2?-.45f:0.f);s<span-.01f;s+=.9f,++col){
+            float lo=std::max(0.f,s),hi=std::min(span,s+.9f);
+            if(hi-lo<.15f)continue;
+            unsigned seed=unsigned(row+1)*73856093u ^ unsigned(col+1)*19349663u;
+            if(alongZ)flagstone(x+lo+gap/2,z+t+gap/2,hi-lo-gap,depth-gap,seed);
+            else flagstone(x+t+gap/2,z+lo+gap/2,depth-gap,hi-lo-gap,seed);
+        }
+    }
+}
+void drawStoneRoad(){
+    // L-shaped route: initial spawn area to the house's front entrance.
+    roadSection(-1.35f,7.0f,12.7f,2.7f,false);
+    roadSection(HX-1.35f,HZ+5.0f,2.7f,7.0f-(HZ+5.0f),true);
+}
+
 int main(int,char**){
     buildHouse();
     if(!SDL_Init(SDL_INIT_VIDEO)){SDL_Log("%s",SDL_GetError());return 1;}
@@ -129,6 +172,7 @@ int main(int,char**){
         glRotatef(-pitch,1,0,0);glRotatef(yaw,0,1,0);glTranslatef(-pos.x,-pos.y,-pos.z);
         GLfloat light[]={-3,8,5,0};glLightfv(GL_LIGHT0,GL_POSITION,light);
         glPolygonMode(GL_FRONT_AND_BACK,GL_FILL);ground();
+        drawStoneRoad();
         glPolygonMode(GL_FRONT_AND_BACK,wire?GL_LINE:GL_FILL);
         void (*shapes[])()={cube,pyramid,sphere};
         float colors[][3]={{.9f,.32f,.2f},{.95f,.75f,.2f},{.25f,.65f,.95f},{.65f,.35f,.85f},{.95f,.55f,.2f}};
