@@ -104,8 +104,10 @@ int main(int,char**){
         if(width<=0||height<=0){SDL_Delay(10);continue;}
         glViewport(0,0,width,height);glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);
         glMatrixMode(GL_PROJECTION);glLoadIdentity();
-        double near=.1,top=near*std::tan(60*pi/360),right=top*width/height;
-        glFrustum(-right,right,-top,top,near,150);
+        double nearPlane = 0.1;
+        double top = nearPlane * std::tan(60.0 * pi / 360.0);
+        double right = top * width / height;
+        glFrustum(-right, right, -top, top, nearPlane, 150.0);
         glMatrixMode(GL_MODELVIEW);glLoadIdentity();
         glRotatef(-pitch,1,0,0);glRotatef(yaw,0,1,0);glTranslatef(-pos.x,-pos.y,-pos.z);
         GLfloat light[]={-3,8,5,0};glLightfv(GL_LIGHT0,GL_POSITION,light);
