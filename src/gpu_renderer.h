@@ -25,6 +25,9 @@ VSOutput VSMain(VSInput i) {
     VSOutput o;
     float3 worldPos=i.pos;
     float3 normal=i.normal;
+    if(i.part<-.5){
+        o.pos=float4(i.pos.xy,0,1);o.normal=float3(0,0,0);o.color=i.color;return o;
+    }
     if(i.part>0.5){
         float3 q=i.pos-float3(6.5,0,3.5);
         float3 pivot=float3(i.part<2.5?-.34:.34,.73,(i.part==1||i.part==3)?-.53:.53);
@@ -47,6 +50,7 @@ VSOutput VSMain(VSInput i) {
     return o;
 }
 float4 PSMain(VSOutput i):SV_Target0 {
+    if(dot(i.normal,i.normal)<0.001)return float4(i.color,1);
     float3 light=normalize(float3(-3,8,5));
     float diffuse=saturate(dot(normalize(i.normal),light));
     return float4(saturate(i.color*(0.42+0.72*diffuse)),1);
@@ -57,6 +61,10 @@ class GpuRenderer {
     SDL_Window* window=nullptr;
     SDL_GPUDevice* device=nullptr;
     SDL_GPUBuffer* vertices=nullptr;
+    SDL_GPUBuffer* uiBuffer=nullptr;
+    SDL_GPUTransferBuffer* uiTransfer=nullptr;
+    SDL_GPUGraphicsPipeline* uiPipeline=nullptr;
+    static constexpr Uint32 uiCapacity=120000*sizeof(Vertex);
     SDL_GPUTexture* depth=nullptr;
     SDL_GPUGraphicsPipeline* solid=nullptr;
     SDL_GPUGraphicsPipeline* lines=nullptr;
@@ -90,7 +98,7 @@ class GpuRenderer {
         bytecode->Release();
         return shader;
     }
-    SDL_GPUGraphicsPipeline* makePipeline(SDL_GPUShader* vs,SDL_GPUShader* ps,bool wire){
+    SDL_GPUGraphicsPipeline* makePipeline(SDL_GPUShader* vs,SDL_GPUShader* ps,bool wire,bool overlay=false){
         SDL_GPUVertexBufferDescription desc{};
         desc.slot=0;desc.pitch=sizeof(Vertex);desc.input_rate=SDL_GPU_VERTEXINPUTRATE_VERTEX;
         SDL_GPUVertexAttribute attributes[4]{};
@@ -119,8 +127,8 @@ class GpuRenderer {
         p.rasterizer_state.enable_depth_clip=true;
         p.multisample_state.sample_count=SDL_GPU_SAMPLECOUNT_1;
         p.depth_stencil_state.compare_op=SDL_GPU_COMPAREOP_LESS;
-        p.depth_stencil_state.enable_depth_test=true;
-        p.depth_stencil_state.enable_depth_write=true;
+        p.depth_stencil_state.enable_depth_test=!overlay;
+        p.depth_stencil_state.enable_depth_write=!overlay;
         p.target_info.color_target_descriptions=&target;
         p.target_info.num_color_targets=1;
         p.target_info.has_depth_stencil_target=true;
@@ -149,6 +157,9 @@ public:
         SDL_WaitForGPUIdle(device);
         if(depth)SDL_ReleaseGPUTexture(device,depth);
         if(vertices)SDL_ReleaseGPUBuffer(device,vertices);
+        if(uiBuffer)SDL_ReleaseGPUBuffer(device,uiBuffer);
+        if(uiTransfer)SDL_ReleaseGPUTransferBuffer(device,uiTransfer);
+        if(uiPipeline)SDL_ReleaseGPUGraphicsPipeline(device,uiPipeline);
         if(solid)SDL_ReleaseGPUGraphicsPipeline(device,solid);
         if(lines)SDL_ReleaseGPUGraphicsPipeline(device,lines);
         if(claimed)SDL_ReleaseWindowFromGPUDevice(device,window);
@@ -172,10 +183,16 @@ public:
         if(vs&&ps){
             solid=makePipeline(vs,ps,false);
             if(solid)lines=makePipeline(vs,ps,true);
+            uiPipeline=makePipeline(vs,ps,false,true);
         }
         if(vs)SDL_ReleaseGPUShader(device,vs);
         if(ps)SDL_ReleaseGPUShader(device,ps);
-        if(!solid)return false;
+        if(!solid||!uiPipeline)return false;
+        SDL_GPUBufferCreateInfo ub{};ub.usage=SDL_GPU_BUFFERUSAGE_VERTEX;ub.size=uiCapacity;
+        uiBuffer=SDL_CreateGPUBuffer(device,&ub);
+        SDL_GPUTransferBufferCreateInfo ut{};ut.usage=SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;ut.size=uiCapacity;
+        uiTransfer=SDL_CreateGPUTransferBuffer(device,&ut);
+        if(!uiBuffer||!uiTransfer)return false;
         if(!lines)SDL_Log("Wireframe unavailable; F1 will use solid rendering.");
         Uint32 bytes=Uint32(mesh.size()*sizeof(Vertex));
         SDL_GPUBufferCreateInfo b{};b.usage=SDL_GPU_BUFFERUSAGE_VERTEX;b.size=bytes;
@@ -199,7 +216,7 @@ public:
         SDL_Log("Static GPU mesh: %u vertices, %u bytes (one upload)",Uint32(mesh.size()),bytes);
         return ok;
     }
-    bool render(V pos,float yaw,float pitch,bool wire,Uint32 groundCount,Uint32 staticCount,Uint32 doorCount,bool open,Uint32 sheepStart,Uint32 sheepCount,const Uint32* legStart,const Uint32* legCount,float sheepX,float sheepYaw,float gait){
+    bool render(V pos,float yaw,float pitch,bool wire,Uint32 groundCount,Uint32 staticCount,Uint32 doorCount,bool open,Uint32 sheepStart,Uint32 sheepCount,const Uint32* legStart,const Uint32* legCount,float sheepX,float sheepYaw,float gait,const std::vector<Vertex>& ui){
         auto* cmd=SDL_AcquireGPUCommandBuffer(device);
         if(!cmd)return false;
         SDL_GPUTexture* back=nullptr;Uint32 w=0,h=0;
@@ -208,6 +225,17 @@ public:
         }
         if(!back)return SDL_SubmitGPUCommandBuffer(cmd);
         if(!resizeDepth(w,h)){SDL_SubmitGPUCommandBuffer(cmd);return false;}
+        Uint32 uiBytes=Uint32(ui.size()*sizeof(Vertex));
+        if(uiBytes>uiCapacity){SDL_SubmitGPUCommandBuffer(cmd);return false;}
+        if(uiBytes){
+            void* mapped=SDL_MapGPUTransferBuffer(device,uiTransfer,true);
+            if(!mapped){SDL_SubmitGPUCommandBuffer(cmd);return false;}
+            std::memcpy(mapped,ui.data(),uiBytes);SDL_UnmapGPUTransferBuffer(device,uiTransfer);
+            auto* copy=SDL_BeginGPUCopyPass(cmd);
+            SDL_GPUTransferBufferLocation src{};src.transfer_buffer=uiTransfer;
+            SDL_GPUBufferRegion dst{};dst.buffer=uiBuffer;dst.size=uiBytes;
+            SDL_UploadToGPUBuffer(copy,&src,&dst,true);SDL_EndGPUCopyPass(copy);
+        }
         float a=yaw*pi/180.f,b=pitch*pi/180.f;
         float sy=std::sin(a),cy=std::cos(a),sp=std::sin(b),cp=std::cos(b);
         constexpr float n=.1f,f=150.f;
@@ -230,6 +258,11 @@ public:
         SDL_DrawGPUPrimitives(pass,sheepStart-groundCount,1,groundCount,0);
         SDL_DrawGPUPrimitives(pass,doorCount,1,staticCount+(open?doorCount:0),0);
         SDL_DrawGPUPrimitives(pass,sheepCount,1,sheepStart,0);
+        if(uiBytes){
+            SDL_BindGPUGraphicsPipeline(pass,uiPipeline);
+            binding.buffer=uiBuffer;SDL_BindGPUVertexBuffers(pass,0,&binding,1);
+            SDL_DrawGPUPrimitives(pass,Uint32(ui.size()),1,0,0);
+        }
         SDL_EndGPURenderPass(pass);
         return SDL_SubmitGPUCommandBuffer(cmd);
     }
