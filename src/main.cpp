@@ -267,8 +267,10 @@ void makeCow(float x,float z){
     house.push_back({x-.78f,0,z-1.45f,1.56f,2.45f,3.55f,0,0,0,true});
 }
 
+#include "model_loader.inc"
 #include "gpu_renderer.h"
 int main(int,char**){
+    if(!SDL_Init(SDL_INIT_VIDEO)){SDL_Log("%s",SDL_GetError());return 1;}
     buildHouse();
     ground();drawStoneRoad();
     Uint32 terrainCount=Uint32(sceneVertices.size());
@@ -283,12 +285,15 @@ int main(int,char**){
     drawHouse();
     drawTrees();
     makeCow(-3.5f,-5.5f);
+    // Resolve assets relative to the executable, then the current directory.
+    std::string modelPath=std::string(SDL_GetBasePath()?SDL_GetBasePath():"")+"assets/models/medieval_cart.glb";
+    if(!loadGLB(modelPath.c_str(),0,0,5.0f,1.0f))
+        loadGLB("assets/models/medieval_cart.glb",0,0,5.0f,1.0f);
     makeSheep(6.5f,3.5f);
     Uint32 staticCount=Uint32(sceneVertices.size());
     doorOpen=false;boxDraw(doorBlock());
     Uint32 doorCount=Uint32(sceneVertices.size())-staticCount;
     doorOpen=true;boxDraw(doorBlock());doorOpen=false;
-    if(!SDL_Init(SDL_INIT_VIDEO)){SDL_Log("%s",SDL_GetError());return 1;}
     auto* w=SDL_CreateWindow("3dGameTest | SDL_GPU",1280,720,SDL_WINDOW_RESIZABLE|SDL_WINDOW_HIGH_PIXEL_DENSITY);
     if(!w){SDL_Log("%s",SDL_GetError());SDL_Quit();return 1;}
     GpuRenderer renderer;
