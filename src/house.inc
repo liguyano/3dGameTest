@@ -11,9 +11,9 @@ void wood(float x,float y,float z,float w,float h,float d,bool solid=true){add(x
 void plaster(float x,float y,float z,float w,float h,float d){add(x,y,z,w,h,d,.86f,.75f,.55f);}
 void stone(float x,float y,float z,float w,float h,float d,bool solid=true){add(x,y,z,w,h,d,.48f,.49f,.46f,solid);}
 void boxDraw(const Block& b){
-    glColor3f(b.r,b.g,b.b);glPushMatrix();
-    glTranslatef(b.x+b.w/2,b.y,b.z+b.d/2);
-    glScalef(b.w/2,b.h/2,b.d/2);cube();glPopMatrix();
+    meshColor(b.r,b.g,b.b);meshPush();
+    meshTranslate(b.x+b.w/2,b.y,b.z+b.d/2);
+    meshScale(b.w/2,b.h/2,b.d/2);cube();meshPop();
 }
 Block doorBlock(){return {HX+(doorOpen?-.95f:-.95f),.12f,HZ+(doorOpen?2.15f:4.72f),doorOpen?.12f:1.9f,2.35f,doorOpen?2.57f:.16f,.46f,.24f,.10f,true};}
 void buildHouse(){
@@ -74,16 +74,15 @@ void buildHouse(){
 }
 void drawHouse(){
     for(const auto& b:house)boxDraw(b);
-    boxDraw(doorBlock());
-    glPushMatrix();glTranslatef(HX,0,HZ);
-    glColor3f(.31f,.12f,.08f);
-    glBegin(GL_TRIANGLES);
+    meshPush();meshTranslate(HX,0,HZ);
+    meshColor(.31f,.12f,.08f);
+    
     quad({-5.4f,6.12f,-5.4f},{-5.4f,6.12f,5.4f},{0,8.7f,5.4f},{0,8.7f,-5.4f});
     quad({0,8.7f,-5.4f},{0,8.7f,5.4f},{5.4f,6.12f,5.4f},{5.4f,6.12f,-5.4f});
-    glColor3f(.68f,.47f,.28f);
+    meshColor(.68f,.47f,.28f);
     tri({-5,6.12f,5},{5,6.12f,5},{0,8.7f,5});
     tri({5,6.12f,-5},{-5,6.12f,-5},{0,8.7f,-5});
-    glEnd();glPopMatrix();
+    meshPop();
 }
 constexpr float radius=.26f, eye=1.65f, body=1.75f;
 bool overlap(const Block& b,float x,float z){
