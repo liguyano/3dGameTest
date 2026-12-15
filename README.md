@@ -4,7 +4,7 @@ A minimal C++17 SDL3 + OpenGL 2.1 3D sandbox with grass terrain, five primitives
 
 ## Build (Windows / MinGW)
 
-Place the SDL3 source distribution in `SDL3/` beside `CMakeLists.txt`, or provide an installed SDL3 CMake package via `SDL3_DIR`.
+Place the SDL3 source distribution in `SDL3-3.4.2/` beside `CMakeLists.txt`, or provide an installed SDL3 CMake package via `SDL3_DIR`.
 
 ```powershell
 cmake -S . -B build -G "MinGW Makefiles"
