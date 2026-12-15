@@ -1,0 +1,5 @@
+build/
+SDL3/
+*.exe
+*.dll
+CMakeUserPresets.json
