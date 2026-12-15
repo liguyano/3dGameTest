@@ -19,17 +19,18 @@ cbuffer Camera : register(b0, space1) {
     float4 animal; // x,z,yaw, enabled
     float4 joint; // local pivot x,y,z, swing angle
 };
-struct VSInput { float3 pos:TEXCOORD0; float3 normal:TEXCOORD1; float3 color:TEXCOORD2; };
+struct VSInput { float3 pos:TEXCOORD0; float3 normal:TEXCOORD1; float3 color:TEXCOORD2; float part:TEXCOORD3; };
 struct VSOutput { float4 pos:SV_Position; float3 normal:TEXCOORD0; float3 color:TEXCOORD1; };
 VSOutput VSMain(VSInput i) {
     VSOutput o;
     float3 worldPos=i.pos;
     float3 normal=i.normal;
-    if(animal.w>0.5){
+    if(i.part>0.5){
         float3 q=i.pos-float3(6.5,0,3.5);
-        float3 pivot=joint.xyz;
+        float3 pivot=float3(i.part<2.5?-.34:.34,.73,(i.part==1||i.part==3)?-.53:.53);
+        float angle=i.part>4.5?0:((i.part==1||i.part==4)?joint.w:-joint.w);
         float3 v=q-pivot;
-        float s=sin(joint.w),c=cos(joint.w);
+        float s=sin(angle),c=cos(angle);
         q=pivot+float3(v.x,c*v.y-s*v.z,s*v.y+c*v.z);
         normal=float3(normal.x,c*normal.y-s*normal.z,s*normal.y+c*normal.z);
         s=sin(animal.z);c=cos(animal.z);
@@ -92,7 +93,7 @@ class GpuRenderer {
     SDL_GPUGraphicsPipeline* makePipeline(SDL_GPUShader* vs,SDL_GPUShader* ps,bool wire){
         SDL_GPUVertexBufferDescription desc{};
         desc.slot=0;desc.pitch=sizeof(Vertex);desc.input_rate=SDL_GPU_VERTEXINPUTRATE_VERTEX;
-        SDL_GPUVertexAttribute attributes[3]{};
+        SDL_GPUVertexAttribute attributes[4]{};
         for(Uint32 i=0;i<3;++i){
             attributes[i].location=i;attributes[i].buffer_slot=0;
             attributes[i].format=SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3;
@@ -100,6 +101,9 @@ class GpuRenderer {
         attributes[0].offset=offsetof(Vertex,pos);
         attributes[1].offset=offsetof(Vertex,normal);
         attributes[2].offset=offsetof(Vertex,color);
+        attributes[3].location=3;attributes[3].buffer_slot=0;
+        attributes[3].format=SDL_GPU_VERTEXELEMENTFORMAT_FLOAT;
+        attributes[3].offset=offsetof(Vertex,part);
         SDL_GPUColorTargetDescription target{};
         target.format=SDL_GetGPUSwapchainTextureFormat(device,window);
         SDL_GPUGraphicsPipelineCreateInfo p{};
@@ -107,7 +111,7 @@ class GpuRenderer {
         p.vertex_input_state.vertex_buffer_descriptions=&desc;
         p.vertex_input_state.num_vertex_buffers=1;
         p.vertex_input_state.vertex_attributes=attributes;
-        p.vertex_input_state.num_vertex_attributes=3;
+        p.vertex_input_state.num_vertex_attributes=4;
         p.primitive_type=SDL_GPU_PRIMITIVETYPE_TRIANGLELIST;
         p.rasterizer_state.fill_mode=wire?SDL_GPU_FILLMODE_LINE:SDL_GPU_FILLMODE_FILL;
         p.rasterizer_state.cull_mode=SDL_GPU_CULLMODE_NONE;
@@ -195,7 +199,7 @@ public:
         SDL_Log("Static GPU mesh: %u vertices, %u bytes (one upload)",Uint32(mesh.size()),bytes);
         return ok;
     }
-    bool render(V pos,float yaw,float pitch,bool wire,Uint32 groundCount,Uint32 staticCount,Uint32 doorCount,bool open,Uint32 sheepStart,Uint32 sheepCount,const Uint32* legStart,const Uint32* legCount,float sheepZ,float sheepYaw,float gait){
+    bool render(V pos,float yaw,float pitch,bool wire,Uint32 groundCount,Uint32 staticCount,Uint32 doorCount,bool open,Uint32 sheepStart,Uint32 sheepCount,const Uint32* legStart,const Uint32* legCount,float sheepX,float sheepYaw,float gait){
         auto* cmd=SDL_AcquireGPUCommandBuffer(device);
         if(!cmd)return false;
         SDL_GPUTexture* back=nullptr;Uint32 w=0,h=0;
@@ -210,7 +214,7 @@ public:
         float scale=1/std::tan(60.f*pi/360.f);
         float camera[28]={pos.x,pos.y,pos.z,0,cy,0,sy,0,
             -sy*sp,cp,cy*sp,0,sy*cp,sp,-cy*cp,0,
-            scale*float(h)/float(w),scale,f/(f-n),-n*f/(f-n)};
+            scale*float(h)/float(w),scale,f/(f-n),-n*f/(f-n),sheepX,3.5f,sheepYaw,1,0,0,0,gait};
         SDL_GPUColorTargetInfo color{};color.texture=back;
         color.clear_color={.53f,.78f,.95f,1};color.load_op=SDL_GPU_LOADOP_CLEAR;color.store_op=SDL_GPU_STOREOP_STORE;
         SDL_GPUDepthStencilTargetInfo d{};d.texture=depth;d.clear_depth=1;
@@ -225,18 +229,7 @@ public:
         if(wire&&lines)SDL_BindGPUGraphicsPipeline(pass,lines);
         SDL_DrawGPUPrimitives(pass,sheepStart-groundCount,1,groundCount,0);
         SDL_DrawGPUPrimitives(pass,doorCount,1,staticCount+(open?doorCount:0),0);
-        // Per-part rigid animation: only small uniforms change, no vertex re-upload.
-        camera[20]=6.5f;camera[21]=sheepZ;camera[22]=sheepYaw;camera[23]=1;
-        for(int i=0;i<4;++i){
-            camera[24]=i<2?-.34f:.34f;camera[25]=.73f;camera[26]=(i%2==0)?-.53f:.53f;
-            camera[27]=(i==0||i==3)?gait:-gait;
-            SDL_PushGPUVertexUniformData(cmd,0,camera,sizeof(camera));
-            SDL_DrawGPUPrimitives(pass,legCount[i],1,legStart[i],0);
-        }
-        camera[24]=camera[25]=camera[26]=camera[27]=0;
-        SDL_PushGPUVertexUniformData(cmd,0,camera,sizeof(camera));
-        Uint32 bodyStart=legStart[3]+legCount[3];
-        SDL_DrawGPUPrimitives(pass,sheepStart+sheepCount-bodyStart,1,bodyStart,0);
+        SDL_DrawGPUPrimitives(pass,sheepCount,1,sheepStart,0);
         SDL_EndGPURenderPass(pass);
         return SDL_SubmitGPUCommandBuffer(cmd);
     }
