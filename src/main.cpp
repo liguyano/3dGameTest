@@ -9,7 +9,7 @@ struct V { float x,y,z; };
 V sub(V a,V b){return {a.x-b.x,a.y-b.y,a.z-b.z};}
 V cross(V a,V b){return {a.y*b.z-a.z*b.y,a.z*b.x-a.x*b.z,a.x*b.y-a.y*b.x};}
 // Mesh builder: generates world-space triangle vertices once at startup.
-struct Vertex { V pos,normal,color; };
+struct Vertex { V pos,normal,color; float part=0; };
 struct Transform { V t{0,0,0},s{1,1,1}; };
 std::vector<Vertex> sceneVertices;
 std::vector<Transform> transformStack;
@@ -223,6 +223,8 @@ void makeSheep(float x,float z){
     }
     meshPop();
     sheepCount=Uint32(sceneVertices.size())-sheepStart;
+    for(Uint32 i=sheepStart;i<sheepStart+sheepCount;++i)sceneVertices[i].part=5;
+    for(int j=0;j<4;++j)for(Uint32 i=legStart[j];i<legStart[j]+legCount[j];++i)sceneVertices[i].part=float(j+1);
     sheepCollider=house.size();
     house.push_back({x-.58f,0,z-.88f,1.16f,1.55f,2.1f,0,0,0,true});
 }
@@ -260,24 +262,29 @@ int main(int,char**){
     SDL_SetWindowRelativeMouseMode(w,true);
     V pos{0,eye,10};float yaw=0,pitch=0,vy=0; bool fly=false, grounded=true;
     bool running=true,locked=true,wire=false;
-    float sheepTime=0;
-    Uint64 last=SDL_GetTicksNS();
+    float sheepTime=0,actualX=6.5f,actualYaw=-pi/2;
+    float logTime=0;
+    Uint64 last=SDL_GetTicksNS(),lastAnimalTick=last;
     while(running){
         Uint64 now=SDL_GetTicksNS();float dt=std::min(.05f,float(now-last)*1e-9f);last=now;
-        sheepTime+=dt;
-        // Smooth alternating walk and rest, along a small out-and-back route.
-        float cycle=std::fmod(sheepTime,16.f);
-        float travel=cycle<6?cycle:cycle<8?6:cycle<14?14-cycle:0;
-        float sheepZ=3.5f+.45f*travel;
-        float sheepYaw=cycle<8?0.f:pi;
-        bool walking=cycle<6||(cycle>=8&&cycle<14);
-        float gait=walking?std::sin(sheepTime*8.f)*.35f:0.f;
+        float animalDt=std::min(.25f,float(now-lastAnimalTick)*1e-9f);lastAnimalTick=now;
+        sheepTime+=animalDt;
+        // Walk sideways across the visible meadow; pause and turn at either end.
+        float cycle=std::fmod(sheepTime,10.f);
+        float travel=cycle<4?cycle:cycle<5?4:cycle<9?9-cycle:0;
+        float targetX=6.5f-travel;
+        float targetYaw=cycle<5?-pi/2:pi/2;
+        bool walking=cycle<4||(cycle>=5&&cycle<9);
+        float nextX=actualX+std::clamp(targetX-actualX,-animalDt,animalDt);
         Block candidate=house[sheepCollider];
-        candidate.z=sheepZ-1.1f;candidate.d=2.2f;
-        // Freeze the animal rather than move its collision volume into the player.
-        static float actualZ=3.5f, actualYaw=0;
-        if(!overlap(candidate,pos.x,pos.z)||pos.y-eye>1.6f){actualZ=sheepZ;actualYaw=sheepYaw;house[sheepCollider]=candidate;}
-        else gait=0;
+        candidate.x=nextX-1.1f;candidate.w=2.2f;candidate.z=3.5f-.65f;candidate.d=1.3f;
+        float gait=0;
+        if(!overlap(candidate,pos.x,pos.z)||pos.y-eye>1.6f){
+            if(walking && std::abs(nextX-actualX)>0.00001f)gait=std::sin(sheepTime*10.f)*.55f;
+            actualX=nextX;actualYaw=targetYaw;house[sheepCollider]=candidate;
+        }
+        logTime+=animalDt;
+        if(logTime>=2){logTime=0;SDL_Log("Sheep animation: x=%.2f, gait=%.2f",actualX,gait);}
         SDL_Event e;
         while(SDL_PollEvent(&e)){
             if(e.type==SDL_EVENT_QUIT)running=false;
@@ -311,7 +318,7 @@ int main(int,char**){
             else if(vy>0 && blocked(pos.x,next,pos.z)){vy=0;grounded=false;}
             else {pos.y=next+eye;grounded=false;}
         }
-        if(!renderer.render(pos,yaw,pitch,wire,terrainCount,staticCount,doorCount,doorOpen,sheepStart,sheepCount,legStart,legCount,actualZ,actualYaw,gait)){
+        if(!renderer.render(pos,yaw,pitch,wire,terrainCount,staticCount,doorCount,doorOpen,sheepStart,sheepCount,legStart,legCount,actualX,actualYaw,gait)){
             SDL_Log("SDL_GPU rendering failed: %s",SDL_GetError());running=false;
         }
     }
