@@ -2,17 +2,49 @@ cmake_minimum_required(VERSION 3.20)
 project(3dGameTest LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+
+# Locate the local prebuilt MinGW SDK, matching the compiler architecture.
+if(CMAKE_SIZEOF_VOID_P EQUAL 8)
+    set(SDL3_MINGW_ARCH x86_64-w64-mingw32)
+else()
+    set(SDL3_MINGW_ARCH i686-w64-mingw32)
+endif()
+set(SDL3_BUNDLED_PREFIX "${CMAKE_CURRENT_SOURCE_DIR}/SDL3-3.4.2/${SDL3_MINGW_ARCH}")
+if(WIN32 AND EXISTS "${SDL3_BUNDLED_PREFIX}/lib/cmake/SDL3/SDL3Config.cmake")
+    list(PREPEND CMAKE_PREFIX_PATH "${SDL3_BUNDLED_PREFIX}")
+    message(STATUS "Using local SDL3: ${SDL3_BUNDLED_PREFIX}")
+endif()
 if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/SDL3-3.4.2/CMakeLists.txt")
     add_subdirectory(SDL3-3.4.2 EXCLUDE_FROM_ALL)
 else()
-    find_package(SDL3 CONFIG REQUIRED)
+    find_package(SDL3 CONFIG QUIET)
+endif()
+if(NOT TARGET SDL3::SDL3)
+    find_package(PkgConfig QUIET)
+    if(PkgConfig_FOUND)
+        pkg_check_modules(SDL3 QUIET IMPORTED_TARGET sdl3)
+        if(TARGET PkgConfig::SDL3)
+            add_library(SDL3::SDL3 ALIAS PkgConfig::SDL3)
+        endif()
+    endif()
+endif()
+if(NOT TARGET SDL3::SDL3)
+    message(FATAL_ERROR "SDL3 not found. Expected SDL3Config.cmake under ${SDL3_BUNDLED_PREFIX}/lib/cmake/SDL3")
 endif()
 find_package(OpenGL REQUIRED)
 add_executable(3dGameTest src/main.cpp)
 target_link_libraries(3dGameTest PRIVATE SDL3::SDL3 OpenGL::GL)
-if(WIN32)
+if(WIN32 AND EXISTS "${SDL3_BUNDLED_PREFIX}/bin/SDL3.dll")
     add_custom_command(TARGET 3dGameTest POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy_if_different
-        $<TARGET_FILE:SDL3::SDL3> $<TARGET_FILE_DIR:3dGameTest>
+        "${SDL3_BUNDLED_PREFIX}/bin/SDL3.dll"
+        "$<TARGET_FILE_DIR:3dGameTest>"
+        COMMENT "Copying SDL3.dll to game output directory"
+        VERBATIM)
+elseif(WIN32 AND TARGET SDL3::SDL3-shared)
+    add_custom_command(TARGET 3dGameTest POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        $<TARGET_FILE:SDL3::SDL3-shared> $<TARGET_FILE_DIR:3dGameTest>
         VERBATIM)
 endif()
