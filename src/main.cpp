@@ -269,6 +269,7 @@ void makeCow(float x,float z){
 
 #include "model_loader.inc"
 #include "nameplate.inc"
+#include "picture_image.inc"
 #include "gpu_renderer.h"
 #include "inventory.inc"
 int main(int,char**){
@@ -320,6 +321,10 @@ int main(int,char**){
     // Place the Doraemon plush directly on the nightstand top (0.635 m above the floor).
     bool dollLoaded=nightstandLoaded&&loadFurniture("doraemon_doll.glb",HX-2.05f,3.755f,HZ-4.02f,0.0f,false);
     if(!dollLoaded)SDL_Log("Optional doraemon_doll.glb or nightstand model not found in assets/models");
+    // Wall-mounted picture frame on the solid section of the upstairs rear wall.
+    const float pictureX=HX-3.9f,pictureY=4.10f,pictureZ=HZ-4.78f,pictureYaw=0.0f;
+    bool pictureFrameLoaded=loadFurniture("medieval_picture_frame.glb",pictureX,pictureY,pictureZ,pictureYaw,false);
+    if(!pictureFrameLoaded)SDL_Log("Optional medieval_picture_frame.glb not found in assets/models");
     bool tvLoaded=loadFurniture("television.glb",HX+2.4f,.82f,HZ-4.16f,0);
     // Dining set: long axis along X, two stools on either long side.
     bool tableLoaded=loadFurniture("medieval_table.glb",HX-2.85f,.12f,HZ-.65f,0);
@@ -436,6 +441,32 @@ int main(int,char**){
         else{inventory.open=true;locked=false;}
         SDL_SetWindowRelativeMouseMode(w,locked);
     };
+    auto lookingAtPicture=[&](){
+        if(!pictureFrameLoaded)return false;
+        const float a=yaw*pi/180.f,b=pitch*pi/180.f;
+        V dir{std::sin(a)*std::cos(b),std::sin(b),-std::cos(a)*std::cos(b)};
+        const float planeZ=pictureZ+.095f;
+        if(dir.z>=-.05f)return false;
+        const float t=(planeZ-pos.z)/dir.z;
+        if(t<0.f||t>3.8f)return false;
+        const float hitX=pos.x+dir.x*t,hitY=pos.y+dir.y*t;
+        return std::abs(hitX-pictureX)<=.42f&&
+               hitY>=pictureY+.05f&&hitY<=pictureY+.63f;
+    };
+    auto chooseAndLoadPicture=[&](){
+        const bool restoreMouse=locked;
+        if(restoreMouse){SDL_SetWindowRelativeMouseMode(w,false);locked=false;}
+        std::string path;
+        if(choosePictureFile(path)){
+            std::vector<Vertex> imageMesh;
+            if(buildPictureImageMesh(path.c_str(),pictureX,pictureY,pictureZ,pictureYaw,imageMesh)){
+                if(!renderer.uploadPicture(imageMesh))
+                    SDL_Log("Could not upload selected picture to SDL_GPU.");
+                else SDL_Log("Picture frame image loaded: %s",path.c_str());
+            }else SDL_Log("Could not build picture image mesh; previous picture remains.");
+        }
+        if(restoreMouse){SDL_SetWindowRelativeMouseMode(w,true);locked=true;}
+    };
     float sheepTime=0,actualX=6.5f,actualYaw=-pi/2;
     float logTime=0;
     Uint64 last=SDL_GetTicksNS(),lastAnimalTick=last;
@@ -479,7 +510,10 @@ int main(int,char**){
                 if(e.key.scancode==SDL_SCANCODE_R){pos={0,eye,10};yaw=0;pitch=0;vy=0;}
                 if(e.key.scancode==SDL_SCANCODE_H){pos={HX,eye,HZ+8};yaw=0;pitch=0;vy=0;}
                 if(e.key.scancode==SDL_SCANCODE_F2){fly=!fly;vy=0; if(!fly){pos={HX,eye,HZ+8};yaw=0;pitch=0;}}
-                if(e.key.scancode==SDL_SCANCODE_E && std::hypot(pos.x-HX,pos.z-(HZ+4.8f))<3 && pos.y<3){doorOpen=!doorOpen;}
+                if(e.key.scancode==SDL_SCANCODE_E){
+                    if(lookingAtPicture())chooseAndLoadPicture();
+                    else if(std::hypot(pos.x-HX,pos.z-(HZ+4.8f))<3&&pos.y<3)doorOpen=!doorOpen;
+                }
                 if(e.key.scancode==SDL_SCANCODE_SPACE && grounded && !fly){vy=5.0f;grounded=false;}
             }
             if(e.type==SDL_EVENT_MOUSE_BUTTON_DOWN&&e.button.button==SDL_BUTTON_LEFT&&locked&&!inventory.open&&inventory.swordEquipped()&&swordCount){
