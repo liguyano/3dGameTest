@@ -316,6 +316,10 @@ int main(int,char**){
     bool tvLoaded=loadFurniture("television.glb",HX+2.4f,.82f,HZ-4.16f,0);
     // Dining set: long axis along X, two stools on either long side.
     bool tableLoaded=loadFurniture("medieval_table.glb",HX-2.85f,.12f,HZ-.65f,0);
+    // Food rests on the actual table top (floor .12 + model height .823).
+    // The procedural fallback table is .75 m high.
+    if(!loadFurniture("roasted_chicken.glb",HX-2.85f,tableLoaded?.943f:.87f,HZ-.65f,.25f))
+        SDL_Log("Optional roasted chicken model not found");
     size_t stoolMeshStart=sceneVertices.size(),stoolColliderStart=house.size();
     bool stoolsLoaded=true;
     for(float x:{-3.35f,-2.35f})for(float z:{-1.48f,.18f}){
