@@ -417,27 +417,26 @@ int main(int,char**){
         }
         }
         if(zombieLoaded){
-            float dx=pos.x-zombieX,dz=pos.z-zombieZ;
-            float dist=std::hypot(dx,dz);
+            // Passive patrol: walk between two points, never follow the player.
+            static float patrolTarget=5.8f;
+            static bool patrolInitialized=false;
+            if(!patrolInitialized){patrolTarget=9.0f;patrolInitialized=true;}
             float moved=0;
-            if(dist<18 && dist>1.7f && std::abs(pos.y-eye)<1.2f){
-                float target=std::atan2(dx,dz);
-                float diff=std::remainder(target-zombieYaw,2*pi);
-                zombieYaw+=std::clamp(diff,-5*dt,5*dt);
-                float step=std::min(1.2f*dt,dist-1.7f);
-                auto freeAt=[&](float x,float z){
-                    auto hit=[&](const Block& b){return b.solid&&b.y<1.9f&&b.y+b.h>.23f&&x+.35f>b.x&&x-.35f<b.x+b.w&&z+.35f>b.z&&z-.35f<b.z+b.d;};
-                    for(size_t i=0;i<house.size();++i)if(i!=zombieCollider&&hit(house[i]))return false;
-                    return !hit(doorBlock())&&std::hypot(x-pos.x,z-pos.z)>1.25f;
-                };
-                float nx=zombieX+dx/dist*step,nz=zombieZ+dz/dist*step;
-                if(freeAt(nx,zombieZ)){moved+=std::abs(nx-zombieX);zombieX=nx;}
-                if(freeAt(zombieX,nz)){moved+=std::abs(nz-zombieZ);zombieZ=nz;}
-            }else if(dist<=1.7f&&dist>.01f){
-                float diff=std::remainder(std::atan2(dx,dz)-zombieYaw,2*pi);
-                zombieYaw+=std::clamp(diff,-5*dt,5*dt);
+            float dz=patrolTarget-zombieZ;
+            if(std::abs(dz)<.06f){patrolTarget=patrolTarget>7.f?5.8f:9.f;dz=patrolTarget-zombieZ;}
+            float target=dz>=0?0.f:pi;
+            float diff=std::remainder(target-zombieYaw,2*pi);
+            zombieYaw+=std::clamp(diff,-5*dt,5*dt);
+            auto freeAt=[&](float x,float z){
+                auto hit=[&](const Block& b){return b.solid&&b.y<1.9f&&b.y+b.h>.23f&&x+.35f>b.x&&x-.35f<b.x+b.w&&z+.35f>b.z&&z-.35f<b.z+b.d;};
+                for(size_t i=0;i<house.size();++i)if(i!=zombieCollider&&hit(house[i]))return false;
+                return !hit(doorBlock())&&(std::abs(pos.y-eye)>1.9f||std::hypot(x-pos.x,z-pos.z)>1.0f);
+            };
+            if(std::abs(diff)<.25f){
+                float nz=zombieZ+std::clamp(dz,-.85f*dt,.85f*dt);
+                if(freeAt(zombieX,nz)){moved=std::abs(nz-zombieZ);zombieZ=nz;}
             }
-            zombiePhase+=moved>0?dt*7.f:0;
+            zombiePhase+=moved>0?dt*6.f:0;
             float targetGait=moved>0?1.f:0.f;
             zombieGait+=std::clamp(targetGait-zombieGait,-6*dt,6*dt);
             house[zombieCollider].x=zombieX-.35f;house[zombieCollider].z=zombieZ-.35f;
