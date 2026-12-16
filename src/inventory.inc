@@ -144,7 +144,7 @@ public:
             if(rifleEquipped()){
                 char ammo[64];std::snprintf(ammo,sizeof(ammo),"AMMO %d / %d",rounds,reserve);
                 text(744,480,ammo,1.5f,paper);
-                text(744,502,reloading?"RELOADING":"T RELOAD",1.5f,paper);
+                text(744,502,reloading?"RELOADING":"R RELOAD",1.5f,paper);
                 if(hit){rect(470,260,6,2,{1,.7f,.2f});rect(484,278,6,2,{1,.7f,.2f});rect(484,260,6,2,{1,.7f,.2f});rect(470,278,6,2,{1,.7f,.2f});}
             }
         }
