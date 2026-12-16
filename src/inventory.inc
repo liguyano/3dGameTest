@@ -102,6 +102,7 @@ class Inventory {
 public:
     bool open=false;
     Inventory(){items[0]={4,1};items[1]={1,24};items[2]={2,16};items[3]={3,5};items[4]={6,3};items[9]={5,12};items[10]={1,32};}
+    bool swordEquipped() const {return items[selected].id==4 && items[selected].count>0;}
     void select(int i){selected=(i+9)%9;}
     void scroll(int delta){select(selected-delta);}
     void pointer(float x,float y,int w,int h){layout(w,h);mouseX=(x-ox)/scale;mouseY=(y-oy)/scale;hover=hit();}
