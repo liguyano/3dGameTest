@@ -391,10 +391,10 @@ int main(int,char**){
     if(mikuLoaded)SDL_Log("Hatsune Miku NPC loaded for upstairs bedroom patrol.");
     else SDL_Log("Hatsune Miku model missing: copy assets/models/hatsune_miku_detailed.glb");
     const V mikuRoute[4]={
-        {HX-1.4f,HZ+1.2f,0},
-        {HX+1.4f,HZ+1.2f,0},
-        {HX+1.4f,HZ+3.5f,0},
-        {HX-1.4f,HZ+3.5f,0}
+        {HX-1.4f,0,HZ+1.2f},
+        {HX+1.4f,0,HZ+1.2f},
+        {HX+1.4f,0,HZ+3.5f},
+        {HX-1.4f,0,HZ+3.5f}
     };
     int mikuWaypoint=1;
     float mikuPause=.6f;
@@ -553,7 +553,7 @@ int main(int,char**){
         // Walk a compact rectangular patrol loop in the open front half of the upstairs room.
         if(mikuLoaded){
             const V target=mikuRoute[mikuWaypoint];
-            float dx=target.x-mikuX,dz=target.y-mikuZ;
+            float dx=target.x-mikuX,dz=target.z-mikuZ;
             float distance=std::sqrt(dx*dx+dz*dz);
             float targetYaw=std::atan2(dx,dz);
             float yawDelta=std::remainder(targetYaw-mikuYaw,2*pi);
