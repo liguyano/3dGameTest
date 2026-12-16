@@ -290,11 +290,16 @@ int main(int,char**){
     std::string modelPath=std::string(SDL_GetBasePath()?SDL_GetBasePath():"")+"assets/models/medieval_cart.glb";
     if(!loadGLB(modelPath.c_str(),0,0,5.0f,1.0f))
         loadGLB("assets/models/medieval_cart.glb",0,0,5.0f,1.0f);
-    // Static zombie preview, facing the spawn (+Z), included in the opaque scene.
+    // Animated zombie uses local-space named rigid body parts.
+    float zombieX=2.8f,zombieZ=5.8f,zombieYaw=0,zombiePhase=0,zombieGait=0;
+    size_t zombieCollider=house.size();
+    size_t zombieStart=sceneVertices.size();
     std::string zombiePath=std::string(SDL_GetBasePath()?SDL_GetBasePath():"")+"assets/models/zombie.glb";
-    if(!loadGLB(zombiePath.c_str(),2.8f,0,5.8f,1.0f))
-        if(!loadGLB("assets/models/zombie.glb",2.8f,0,5.8f,1.0f))
+    if(!loadGLB(zombiePath.c_str(),0,0,0,1,false,true))
+        if(!loadGLB("assets/models/zombie.glb",0,0,0,1,false,true))
             SDL_Log("Zombie model missing: copy assets/models/zombie.glb");
+    bool zombieLoaded=sceneVertices.size()>zombieStart;
+    if(zombieLoaded)house.push_back({zombieX-.35f,0,zombieZ-.35f,.7f,2.02f,.7f,0,0,0,true});
     makeSheep(6.5f,3.5f);
     Uint32 staticCount=Uint32(sceneVertices.size());
     doorOpen=false;boxDraw(doorBlock());
@@ -411,11 +416,37 @@ int main(int,char**){
             else {pos.y=next+eye;grounded=false;}
         }
         }
+        if(zombieLoaded){
+            float dx=pos.x-zombieX,dz=pos.z-zombieZ;
+            float dist=std::hypot(dx,dz);
+            float moved=0;
+            if(dist<18 && dist>1.7f && std::abs(pos.y-eye)<1.2f){
+                float target=std::atan2(dx,dz);
+                float diff=std::remainder(target-zombieYaw,2*pi);
+                zombieYaw+=std::clamp(diff,-5*dt,5*dt);
+                float step=std::min(1.2f*dt,dist-1.7f);
+                auto freeAt=[&](float x,float z){
+                    auto hit=[&](const Block& b){return b.solid&&b.y<1.9f&&b.y+b.h>.23f&&x+.35f>b.x&&x-.35f<b.x+b.w&&z+.35f>b.z&&z-.35f<b.z+b.d;};
+                    for(size_t i=0;i<house.size();++i)if(i!=zombieCollider&&hit(house[i]))return false;
+                    return !hit(doorBlock())&&std::hypot(x-pos.x,z-pos.z)>1.25f;
+                };
+                float nx=zombieX+dx/dist*step,nz=zombieZ+dz/dist*step;
+                if(freeAt(nx,zombieZ)){moved+=std::abs(nx-zombieX);zombieX=nx;}
+                if(freeAt(zombieX,nz)){moved+=std::abs(nz-zombieZ);zombieZ=nz;}
+            }else if(dist<=1.7f&&dist>.01f){
+                float diff=std::remainder(std::atan2(dx,dz)-zombieYaw,2*pi);
+                zombieYaw+=std::clamp(diff,-5*dt,5*dt);
+            }
+            zombiePhase+=moved>0?dt*7.f:0;
+            float targetGait=moved>0?1.f:0.f;
+            zombieGait+=std::clamp(targetGait-zombieGait,-6*dt,6*dt);
+            house[zombieCollider].x=zombieX-.35f;house[zombieCollider].z=zombieZ-.35f;
+        }
         int uiW=0,uiH=0;SDL_GetWindowSize(w,&uiW,&uiH);
         if(inventory.open){float mx=0,my=0;SDL_GetMouseState(&mx,&my);inventory.pointer(mx,my,uiW,uiH);}
         const auto& uiMesh=inventory.draw(uiW,uiH);
         bool showSword=!inventory.open&&inventory.swordEquipped()&&swordCount>0;
-        if(!renderer.render(pos,yaw,pitch,wire,terrainCount,staticCount,doorCount,doorOpen,sheepStart,sheepCount,legStart,legCount,actualX,actualYaw,gait,uiMesh,swordStart,showSword?swordCount:0,swingTime/swingDuration,attackType)){
+        if(!renderer.render(pos,yaw,pitch,wire,terrainCount,staticCount,doorCount,doorOpen,sheepStart,sheepCount,legStart,legCount,actualX,actualYaw,gait,uiMesh,swordStart,showSword?swordCount:0,swingTime/swingDuration,attackType,zombieX,zombieZ,zombieYaw,std::sin(zombiePhase)*zombieGait)){
             SDL_Log("SDL_GPU rendering failed: %s",SDL_GetError());running=false;
         }
     }
