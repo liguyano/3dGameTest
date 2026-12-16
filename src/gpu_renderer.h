@@ -20,12 +20,14 @@ cbuffer Camera : register(b0, space1) {
     float4 joint; // local pivot x,y,z, swing angle
 };
 struct VSInput { float3 pos:TEXCOORD0; float3 normal:TEXCOORD1; float3 color:TEXCOORD2; float part:TEXCOORD3; };
-struct VSOutput { float4 pos:SV_Position; float3 normal:TEXCOORD0; float3 color:TEXCOORD1; };
+struct VSOutput { float4 pos:SV_Position; float3 normal:TEXCOORD0; float3 color:TEXCOORD1; float alpha:TEXCOORD2; };
 VSOutput VSMain(VSInput i) {
     VSOutput o;
+    o.alpha=1;
     float3 worldPos=i.pos;
     float3 normal=i.normal;
-    if(i.part<-.5){
+    if(i.part<-1.5){o.alpha=.26;}
+    else if(i.part<-.5){
         o.pos=float4(i.pos.xy,0,1);o.normal=float3(0,0,0);o.color=i.color;return o;
     }
     if(i.part>0.5){
@@ -50,6 +52,7 @@ VSOutput VSMain(VSInput i) {
     return o;
 }
 float4 PSMain(VSOutput i):SV_Target0 {
+    if(i.alpha<.99)return float4(i.color,i.alpha);
     if(dot(i.normal,i.normal)<0.001)return float4(i.color,1);
     float3 light=normalize(float3(-3,8,5));
     float diffuse=saturate(dot(normalize(i.normal),light));
@@ -64,6 +67,7 @@ class GpuRenderer {
     SDL_GPUBuffer* uiBuffer=nullptr;
     SDL_GPUTransferBuffer* uiTransfer=nullptr;
     SDL_GPUGraphicsPipeline* uiPipeline=nullptr;
+    SDL_GPUGraphicsPipeline* glassPipeline=nullptr;
     static constexpr Uint32 uiCapacity=120000*sizeof(Vertex);
     SDL_GPUTexture* depth=nullptr;
     SDL_GPUGraphicsPipeline* solid=nullptr;
@@ -98,7 +102,7 @@ class GpuRenderer {
         bytecode->Release();
         return shader;
     }
-    SDL_GPUGraphicsPipeline* makePipeline(SDL_GPUShader* vs,SDL_GPUShader* ps,bool wire,bool overlay=false){
+    SDL_GPUGraphicsPipeline* makePipeline(SDL_GPUShader* vs,SDL_GPUShader* ps,bool wire,bool overlay=false,bool transparent=false){
         SDL_GPUVertexBufferDescription desc{};
         desc.slot=0;desc.pitch=sizeof(Vertex);desc.input_rate=SDL_GPU_VERTEXINPUTRATE_VERTEX;
         SDL_GPUVertexAttribute attributes[4]{};
@@ -114,6 +118,15 @@ class GpuRenderer {
         attributes[3].offset=offsetof(Vertex,part);
         SDL_GPUColorTargetDescription target{};
         target.format=SDL_GetGPUSwapchainTextureFormat(device,window);
+        if(transparent){
+            target.blend_state.enable_blend=true;
+            target.blend_state.src_color_blendfactor=SDL_GPU_BLENDFACTOR_SRC_ALPHA;
+            target.blend_state.dst_color_blendfactor=SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
+            target.blend_state.color_blend_op=SDL_GPU_BLENDOP_ADD;
+            target.blend_state.src_alpha_blendfactor=SDL_GPU_BLENDFACTOR_ONE;
+            target.blend_state.dst_alpha_blendfactor=SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
+            target.blend_state.alpha_blend_op=SDL_GPU_BLENDOP_ADD;
+        }
         SDL_GPUGraphicsPipelineCreateInfo p{};
         p.vertex_shader=vs;p.fragment_shader=ps;
         p.vertex_input_state.vertex_buffer_descriptions=&desc;
@@ -128,7 +141,7 @@ class GpuRenderer {
         p.multisample_state.sample_count=SDL_GPU_SAMPLECOUNT_1;
         p.depth_stencil_state.compare_op=SDL_GPU_COMPAREOP_LESS;
         p.depth_stencil_state.enable_depth_test=!overlay;
-        p.depth_stencil_state.enable_depth_write=!overlay;
+        p.depth_stencil_state.enable_depth_write=!overlay&&!transparent;
         p.target_info.color_target_descriptions=&target;
         p.target_info.num_color_targets=1;
         p.target_info.has_depth_stencil_target=true;
@@ -160,6 +173,7 @@ public:
         if(uiBuffer)SDL_ReleaseGPUBuffer(device,uiBuffer);
         if(uiTransfer)SDL_ReleaseGPUTransferBuffer(device,uiTransfer);
         if(uiPipeline)SDL_ReleaseGPUGraphicsPipeline(device,uiPipeline);
+        if(glassPipeline)SDL_ReleaseGPUGraphicsPipeline(device,glassPipeline);
         if(solid)SDL_ReleaseGPUGraphicsPipeline(device,solid);
         if(lines)SDL_ReleaseGPUGraphicsPipeline(device,lines);
         if(claimed)SDL_ReleaseWindowFromGPUDevice(device,window);
@@ -172,7 +186,7 @@ public:
         if(!SDL_ClaimWindowForGPUDevice(device,w))return false;
         claimed=true;
         SDL_Log("SDL_GPU backend: %s",SDL_GetGPUDeviceDriver(device));
-        SDL_SetWindowTitle(w,"3dGameTest | SDL_GPU / D3D12 | H house / E door / F2 fly");
+        SDL_SetWindowTitle(w,"3dGameTest | SDL_GPU / D3D12 | B inventory / H house / E door / F2 fly");
         if(!SDL_GPUTextureSupportsFormat(device,depthFormat,SDL_GPU_TEXTURETYPE_2D,SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET))
             depthFormat=SDL_GPU_TEXTUREFORMAT_D16_UNORM;
         auto* dll=SDL_LoadObject("d3dcompiler_47.dll");
@@ -184,10 +198,11 @@ public:
             solid=makePipeline(vs,ps,false);
             if(solid)lines=makePipeline(vs,ps,true);
             uiPipeline=makePipeline(vs,ps,false,true);
+            glassPipeline=makePipeline(vs,ps,false,false,true);
         }
         if(vs)SDL_ReleaseGPUShader(device,vs);
         if(ps)SDL_ReleaseGPUShader(device,ps);
-        if(!solid||!uiPipeline)return false;
+        if(!solid||!uiPipeline||!glassPipeline)return false;
         SDL_GPUBufferCreateInfo ub{};ub.usage=SDL_GPU_BUFFERUSAGE_VERTEX;ub.size=uiCapacity;
         uiBuffer=SDL_CreateGPUBuffer(device,&ub);
         SDL_GPUTransferBufferCreateInfo ut{};ut.usage=SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;ut.size=uiCapacity;
@@ -258,6 +273,12 @@ public:
         SDL_DrawGPUPrimitives(pass,sheepStart-groundCount,1,groundCount,0);
         SDL_DrawGPUPrimitives(pass,doorCount,1,staticCount+(open?doorCount:0),0);
         SDL_DrawGPUPrimitives(pass,sheepCount,1,sheepStart,0);
+        // Draw glass after opaque geometry, farthest first, keeping opaque depth testing.
+        SDL_BindGPUGraphicsPipeline(pass,glassPipeline);
+        auto panes=glassRanges;
+        auto distance=[&](const GlassRange& p){V d=sub(p.center,pos);return d.x*d.x+d.y*d.y+d.z*d.z;};
+        std::sort(panes.begin(),panes.end(),[&](const GlassRange& a,const GlassRange& b){return distance(a)>distance(b);});
+        for(const auto& pane:panes)SDL_DrawGPUPrimitives(pass,pane.count,1,pane.first,0);
         if(uiBytes){
             SDL_BindGPUGraphicsPipeline(pass,uiPipeline);
             binding.buffer=uiBuffer;SDL_BindGPUVertexBuffers(pass,0,&binding,1);
