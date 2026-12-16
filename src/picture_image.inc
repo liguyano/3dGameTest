@@ -58,7 +58,8 @@ bool buildPictureImageMesh(const char* path,float centerX,float bottomY,float ce
     };
     out.clear();
     out.reserve(size_t(gridW)*size_t(gridH)*6);
-    if(!SDL_LockSurface(image)){SDL_DestroySurface(image);return false;}
+    const SDL_PixelFormatDetails* formatDetails=SDL_GetPixelFormatDetails(image->format);
+    if(!formatDetails||!SDL_LockSurface(image)){SDL_DestroySurface(image);return false;}
     for(int row=0;row<gridH;++row){
         const int sy=std::min(image->h-1,(row*image->h)/gridH);
         const auto* pixels=static_cast<const Uint8*>(image->pixels)+size_t(sy)*size_t(image->pitch);
@@ -67,7 +68,7 @@ bool buildPictureImageMesh(const char* path,float centerX,float bottomY,float ce
         for(int col=0;col<gridW;++col){
             const int sx=std::min(image->w-1,(col*image->w)/gridW);
             Uint32 pixel=0;std::memcpy(&pixel,pixels+size_t(sx)*4,sizeof(pixel));
-            Uint8 r=0,g=0,b=0,a=0;SDL_GetRGBA(pixel,image->format,&r,&g,&b,&a);
+            Uint8 r=0,g=0,b=0,a=0;SDL_GetRGBA(pixel,formatDetails,image->palette,&r,&g,&b,&a);
             if(a<8)continue;
             const float alpha=float(a)/255.f;
             // Composite transparent pixels against the warm canvas color.
