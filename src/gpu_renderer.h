@@ -21,6 +21,7 @@ cbuffer Camera : register(b0, space1) {
     float4 weapon; // attack phase, attack type, reserved
     float4 zombie; // x,z,yaw,gait
     float4 rifle; // cosmetic animation, reload animation, flash, reserved
+    float4 miku; // world x, world z, yaw, signed walk cycle
 };
 struct VSInput { float3 pos:TEXCOORD0; float3 normal:TEXCOORD1; float3 color:TEXCOORD2; float part:TEXCOORD3; };
 struct VSOutput { float4 pos:SV_Position; float3 normal:TEXCOORD0; float3 color:TEXCOORD1; float alpha:TEXCOORD2; };
@@ -88,7 +89,41 @@ VSOutput VSMain(VSInput i) {
     else if(i.part<-.5){
         o.pos=float4(i.pos.xy,0,1);o.normal=float3(0,0,0);o.color=i.color;return o;
     }
-    if(i.part>19.5){
+    if(i.part>20.5 && i.part<27.5){
+        float3 q=i.pos;
+        float3 nn=normal;
+        float gait=miku.w;
+        float3 pivot=float3(0,0,0);
+        float angle=0;
+        if(i.part==26 || i.part==27){
+            pivot=float3(i.part==26?-.105:.105,.72,0);
+            angle=(i.part==26?1:-1)*gait*.58;
+            float s=sin(angle),c=cos(angle);
+            float3 v=q-pivot;
+            q=pivot+float3(v.x,c*v.y-s*v.z,s*v.y+c*v.z);
+            nn=float3(nn.x,c*nn.y-s*nn.z,s*nn.y+c*nn.z);
+        }else if(i.part==24 || i.part==25){
+            pivot=float3(i.part==24?-.205:.205,1.105,0);
+            angle=(i.part==24?-1:1)*gait*.34;
+            float s=sin(angle),c=cos(angle);
+            float3 v=q-pivot;
+            q=pivot+float3(v.x,c*v.y-s*v.z,s*v.y+c*v.z);
+            nn=float3(nn.x,c*nn.y-s*nn.z,s*nn.y+c*nn.z);
+        }else if(i.part==22 || i.part==23){
+            pivot=float3(i.part==22?-.225:.225,1.55,-.04);
+            angle=(i.part==22?1:-1)*gait*.16;
+            float s=sin(angle),c=cos(angle);
+            float3 v=q-pivot;
+            q=pivot+float3(c*v.x+s*v.z,v.y,-s*v.x+c*v.z);
+            nn=float3(c*nn.x+s*nn.z,nn.y,-s*nn.x+c*nn.z);
+        }
+        float yaw=miku.z;
+        float sy=sin(yaw),cy=cos(yaw);
+        worldPos=float3(miku.x+cy*q.x+sy*q.z,
+                        3.12+q.y+.035*abs(gait),
+                        miku.y-sy*q.x+cy*q.z);
+        normal=float3(cy*nn.x+sy*nn.z,nn.y,-sy*nn.x+cy*nn.z);
+    }else if(i.part>19.5){
         float s=sin(weapon.z),c=cos(weapon.z);
         worldPos=float3(9.05+c*i.pos.x+s*i.pos.z,.12+i.pos.y,-2.20-s*i.pos.x+c*i.pos.z);
         normal=float3(c*normal.x+s*normal.z,normal.y,-s*normal.x+c*normal.z);
@@ -343,7 +378,7 @@ public:
         SDL_Log("Picture image uploaded: %u vertices",pictureVertexCount);
         return true;
     }
-    bool render(V pos,float yaw,float pitch,bool wire,Uint32 groundCount,Uint32 staticCount,Uint32 doorCount,bool open,Uint32 sheepStart,Uint32 sheepCount,const Uint32* legStart,const Uint32* legCount,float sheepX,float sheepYaw,float gait,const std::vector<Vertex>& ui,Uint32 swordStart,Uint32 swordCount,float swingPhase,int attackType,float zx,float zz,float zy,float zg,Uint32 rifleStart,Uint32 rifleCount,Uint32 flashStart,Uint32 flashCount,float kick,float reloadPose){
+    bool render(V pos,float yaw,float pitch,bool wire,Uint32 groundCount,Uint32 staticCount,Uint32 doorCount,bool open,Uint32 sheepStart,Uint32 sheepCount,const Uint32* legStart,const Uint32* legCount,float sheepX,float sheepYaw,float gait,const std::vector<Vertex>& ui,Uint32 swordStart,Uint32 swordCount,float swingPhase,int attackType,float zx,float zz,float zy,float zg,Uint32 rifleStart,Uint32 rifleCount,Uint32 flashStart,Uint32 flashCount,float kick,float reloadPose,float mikuX,float mikuZ,float mikuYaw,float mikuGait){
         auto* cmd=SDL_AcquireGPUCommandBuffer(device);
         if(!cmd)return false;
         SDL_GPUTexture* back=nullptr;Uint32 w=0,h=0;
@@ -367,9 +402,9 @@ public:
         float sy=std::sin(a),cy=std::cos(a),sp=std::sin(b),cp=std::cos(b);
         constexpr float n=.1f,f=150.f;
         float scale=1/std::tan(60.f*pi/360.f);
-        float camera[40]={pos.x,pos.y,pos.z,0,cy,0,sy,0,
+        float camera[44]={pos.x,pos.y,pos.z,0,cy,0,sy,0,
             -sy*sp,cp,cy*sp,0,sy*cp,sp,-cy*cp,0,
-            scale*float(h)/float(w),scale,f/(f-n),-n*f/(f-n),sheepX,3.5f,sheepYaw,1,0,0,0,gait,swingPhase,float(attackType),doorAngle,0,zx,zz,zy,zg,kick,reloadPose,flashCount?1.f:0.f,0};
+            scale*float(h)/float(w),scale,f/(f-n),-n*f/(f-n),sheepX,3.5f,sheepYaw,1,0,0,0,gait,swingPhase,float(attackType),doorAngle,0,zx,zz,zy,zg,kick,reloadPose,flashCount?1.f:0.f,0,mikuX,mikuZ,mikuYaw,mikuGait};
         SDL_GPUColorTargetInfo color{};color.texture=back;
         color.clear_color={.53f,.78f,.95f,1};color.load_op=SDL_GPU_LOADOP_CLEAR;color.store_op=SDL_GPU_STOREOP_STORE;
         SDL_GPUDepthStencilTargetInfo d{};d.texture=depth;d.clear_depth=1;
