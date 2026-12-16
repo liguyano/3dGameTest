@@ -73,3 +73,26 @@ if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/assets")
         "${CMAKE_CURRENT_SOURCE_DIR}/assets" "$<TARGET_FILE_DIR:3dGameTest>/assets"
         VERBATIM)
 endif()
+
+# Local SDL3_ttf MinGW SDK (or source tree).
+set(TTF_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/SDL3_ttf-3.2.2")
+set(TTF_PREFIX "${TTF_ROOT}/${SDL3_MINGW_ARCH}")
+list(PREPEND CMAKE_PREFIX_PATH "${TTF_PREFIX}" "${TTF_ROOT}")
+if(EXISTS "${TTF_ROOT}/CMakeLists.txt" AND NOT EXISTS "${TTF_PREFIX}/lib/cmake/SDL3_ttf/SDL3_ttfConfig.cmake")
+    add_subdirectory("${TTF_ROOT}" EXCLUDE_FROM_ALL)
+else()
+    find_package(SDL3_ttf CONFIG REQUIRED)
+endif()
+target_link_libraries(3dGameTest PRIVATE SDL3_ttf::SDL3_ttf)
+# Copy SDK runtime dependencies, including FreeType/HarfBuzz when supplied.
+file(GLOB TTF_RUNTIME_DLLS "${TTF_PREFIX}/bin/*.dll" "${TTF_ROOT}/bin/*.dll")
+foreach(dll IN LISTS TTF_RUNTIME_DLLS)
+    add_custom_command(TARGET 3dGameTest POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different "${dll}" "$<TARGET_FILE_DIR:3dGameTest>" VERBATIM)
+endforeach()
+if(TARGET SDL3_ttf::SDL3_ttf-shared)
+    add_custom_command(TARGET 3dGameTest POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:SDL3_ttf::SDL3_ttf-shared>" "$<TARGET_FILE_DIR:3dGameTest>" VERBATIM)
+endif()
+# Let the game discover user-supplied fonts in the SDK directory at runtime.
+target_compile_definitions(3dGameTest PRIVATE GAME_TTF_ROOT="${TTF_ROOT}")
