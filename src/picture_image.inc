@@ -47,17 +47,27 @@ bool buildPictureImageMesh(const char* path,float centerX,float bottomY,float ce
     int gridW=1,gridH=1;
     if(aspect>=1.f){gridW=maxDimension;gridH=std::max(1,int(std::lround(maxDimension/aspect)));}
     else{gridH=maxDimension;gridW=std::max(1,int(std::lround(maxDimension*aspect)));}
-    constexpr float canvasW=.70f,canvasH=.50f,canvasCenterOffsetY=.34f,canvasFrontZ=.095f;
+    constexpr float canvasW=.70f,canvasH=.50f,canvasCenterOffsetY=.34f,canvasBackZ=.093f,canvasFrontZ=.096f;
     const float cell=std::min(canvasW/float(gridW),canvasH/float(gridH));
     const float drawW=cell*gridW,drawH=cell*gridH;
     const float left=-drawW*.5f,centerY=bottomY+canvasCenterOffsetY;
     const float cz=std::cos(yaw),sz=std::sin(yaw),localZ=canvasFrontZ;
     const V normal{sz,0,cz};
-    auto point=[&](float u,float y)->V{
-        return {centerX+cz*u+sz*localZ,y,centerZ-sz*u+cz*localZ};
+    auto point=[&](float u,float y,float zOffset)->V{
+        return {centerX+cz*u+sz*zOffset,y,centerZ-sz*u+cz*zOffset};
     };
     out.clear();
-    out.reserve(size_t(gridW)*size_t(gridH)*6);
+    out.reserve(size_t(gridW)*size_t(gridH)*6+6);
+    // Cover the original sample artwork first, leaving clean warm margins
+    // when the selected image has a different aspect ratio.
+    const V paper{.90f,.87f,.79f};
+    const float halfW=canvasW*.5f,halfH=canvasH*.5f;
+    V bg0=point(-halfW,centerY-halfH,canvasBackZ);
+    V bg1=point( halfW,centerY-halfH,canvasBackZ);
+    V bg2=point( halfW,centerY+halfH,canvasBackZ);
+    V bg3=point(-halfW,centerY+halfH,canvasBackZ);
+    out.push_back({bg0,normal,paper,0});out.push_back({bg1,normal,paper,0});out.push_back({bg2,normal,paper,0});
+    out.push_back({bg0,normal,paper,0});out.push_back({bg2,normal,paper,0});out.push_back({bg3,normal,paper,0});
     const SDL_PixelFormatDetails* formatDetails=SDL_GetPixelFormatDetails(image->format);
     if(!formatDetails||!SDL_LockSurface(image)){SDL_DestroySurface(image);return false;}
     for(int row=0;row<gridH;++row){
