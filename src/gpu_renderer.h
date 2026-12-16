@@ -76,7 +76,11 @@ VSOutput VSMain(VSInput i) {
     else if(i.part<-.5){
         o.pos=float4(i.pos.xy,0,1);o.normal=float3(0,0,0);o.color=i.color;return o;
     }
-    if(i.part>9.5){
+    if(i.part>19.5){
+        float s=sin(weapon.z),c=cos(weapon.z);
+        worldPos=float3(9.05+c*i.pos.x+s*i.pos.z,.12+i.pos.y,-2.20-s*i.pos.x+c*i.pos.z);
+        normal=float3(c*normal.x+s*normal.z,normal.y,-s*normal.x+c*normal.z);
+    }else if(i.part>9.5){
         float3 q=i.pos;
         float3 pivot=float3(0,0,0);
         float angle=0;
@@ -321,7 +325,7 @@ public:
         float scale=1/std::tan(60.f*pi/360.f);
         float camera[36]={pos.x,pos.y,pos.z,0,cy,0,sy,0,
             -sy*sp,cp,cy*sp,0,sy*cp,sp,-cy*cp,0,
-            scale*float(h)/float(w),scale,f/(f-n),-n*f/(f-n),sheepX,3.5f,sheepYaw,1,0,0,0,gait,swingPhase,float(attackType),0,0,zx,zz,zy,zg};
+            scale*float(h)/float(w),scale,f/(f-n),-n*f/(f-n),sheepX,3.5f,sheepYaw,1,0,0,0,gait,swingPhase,float(attackType),doorAngle,0,zx,zz,zy,zg};
         SDL_GPUColorTargetInfo color{};color.texture=back;
         color.clear_color={.53f,.78f,.95f,1};color.load_op=SDL_GPU_LOADOP_CLEAR;color.store_op=SDL_GPU_STOREOP_STORE;
         SDL_GPUDepthStencilTargetInfo d{};d.texture=depth;d.clear_depth=1;
@@ -335,7 +339,7 @@ public:
         SDL_DrawGPUPrimitives(pass,groundCount,1,0,0);
         if(wire&&lines)SDL_BindGPUGraphicsPipeline(pass,lines);
         SDL_DrawGPUPrimitives(pass,sheepStart-groundCount,1,groundCount,0);
-        SDL_DrawGPUPrimitives(pass,doorCount,1,staticCount+(open?doorCount:0),0);
+        SDL_DrawGPUPrimitives(pass,doorCount,1,staticCount,0);
         SDL_DrawGPUPrimitives(pass,sheepCount,1,sheepStart,0);
         // Draw glass after opaque geometry, farthest first, keeping opaque depth testing.
         SDL_BindGPUGraphicsPipeline(pass,glassPipeline);
