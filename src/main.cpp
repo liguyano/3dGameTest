@@ -316,8 +316,12 @@ int main(int,char**){
     V pos{0,eye,10};float yaw=0,pitch=0,vy=0; bool fly=false, grounded=true;
     bool running=true,locked=true,wire=false;
     Inventory inventory;
-    constexpr float swingDuration=.48f;
-    float swingTime=swingDuration;
+    const float attackDurations[3]={.55f,.45f,.66f};
+    int attackType=0,nextAttack=0;
+    float swingDuration=attackDurations[0],swingTime=swingDuration;
+    float comboIdle=0;
+    bool queuedAttack=false;
+    auto startAttack=[&](){attackType=nextAttack;nextAttack=(nextAttack+1)%3;swingDuration=attackDurations[attackType];swingTime=0;comboIdle=0;queuedAttack=false;};
     auto toggleInventory=[&](){
         if(inventory.open){if(!inventory.close())return;locked=true;}
         else{inventory.open=true;locked=false;}
@@ -331,7 +335,12 @@ int main(int,char**){
         float animalDt=std::min(.25f,float(now-lastAnimalTick)*1e-9f);lastAnimalTick=now;
         sheepTime+=animalDt;
         swingTime=std::min(swingDuration,swingTime+animalDt);
-        if(inventory.open||!inventory.swordEquipped())swingTime=swingDuration;
+        if(inventory.open||!inventory.swordEquipped()){
+            swingTime=swingDuration;queuedAttack=false;nextAttack=0;comboIdle=0;
+        }else if(swingTime>=swingDuration){
+            if(queuedAttack)startAttack();
+            else {comboIdle+=animalDt;if(comboIdle>1.2f)nextAttack=0;}
+        }
         // Walk sideways across the visible meadow; pause and turn at either end.
         float cycle=std::fmod(sheepTime,10.f);
         float travel=cycle<4?cycle:cycle<5?4:cycle<9?9-cycle:0;
@@ -364,8 +373,9 @@ int main(int,char**){
                 if(e.key.scancode==SDL_SCANCODE_E && std::hypot(pos.x-HX,pos.z-(HZ+4.8f))<3 && pos.y<3){doorOpen=!doorOpen;if(blocked(pos.x,pos.y-eye,pos.z))doorOpen=!doorOpen;}
                 if(e.key.scancode==SDL_SCANCODE_SPACE && grounded && !fly){vy=5.0f;grounded=false;}
             }
-            if(e.type==SDL_EVENT_MOUSE_BUTTON_DOWN&&e.button.button==SDL_BUTTON_LEFT&&locked&&!inventory.open&&inventory.swordEquipped()&&swingTime>=swingDuration&&swordCount){
-                swingTime=0;
+            if(e.type==SDL_EVENT_MOUSE_BUTTON_DOWN&&e.button.button==SDL_BUTTON_LEFT&&locked&&!inventory.open&&inventory.swordEquipped()&&swordCount){
+                if(swingTime>=swingDuration)startAttack();
+                else queuedAttack=true;
             }
             if(e.type==SDL_EVENT_MOUSE_WHEEL && !inventory.open){if(e.wheel.y>0)inventory.scroll(1);else if(e.wheel.y<0)inventory.scroll(-1);}
             if(inventory.open&&(e.type==SDL_EVENT_MOUSE_MOTION||e.type==SDL_EVENT_MOUSE_BUTTON_DOWN)){
@@ -400,7 +410,7 @@ int main(int,char**){
         if(inventory.open){float mx=0,my=0;SDL_GetMouseState(&mx,&my);inventory.pointer(mx,my,uiW,uiH);}
         const auto& uiMesh=inventory.draw(uiW,uiH);
         bool showSword=!inventory.open&&inventory.swordEquipped()&&swordCount>0;
-        if(!renderer.render(pos,yaw,pitch,wire,terrainCount,staticCount,doorCount,doorOpen,sheepStart,sheepCount,legStart,legCount,actualX,actualYaw,gait,uiMesh,swordStart,showSword?swordCount:0,swingTime/swingDuration)){
+        if(!renderer.render(pos,yaw,pitch,wire,terrainCount,staticCount,doorCount,doorOpen,sheepStart,sheepCount,legStart,legCount,actualX,actualYaw,gait,uiMesh,swordStart,showSword?swordCount:0,swingTime/swingDuration,attackType)){
             SDL_Log("SDL_GPU rendering failed: %s",SDL_GetError());running=false;
         }
     }
