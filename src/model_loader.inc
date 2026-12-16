@@ -4,7 +4,7 @@
 #include <string>
 #include <limits>
 
-bool loadGLB(const char* path,float x,float y,float z,float scale,bool collision=true){
+bool loadGLB(const char* path,float x,float y,float z,float scale,bool collision=true,bool zombieParts=false){
     cgltf_options opt{};cgltf_data* data=nullptr;
     if(cgltf_parse_file(&opt,path,&data)!=cgltf_result_success){
         SDL_Log("Cannot open model: %s",path);return false;
@@ -16,6 +16,15 @@ bool loadGLB(const char* path,float x,float y,float z,float scale,bool collision
     size_t start=sceneVertices.size();
     auto visit=[&](auto&& self,const cgltf_node* node)->void{
         if(node->mesh){
+            float part=0;
+            if(zombieParts){
+                std::string n=node->name?node->name:"";
+                part=10;
+                if(n=="left_thigh"||n=="left_shin"||n=="left_boot"||n=="knee_patch")part=11;
+                if(n=="right_thigh"||n=="right_shin"||n=="right_boot")part=12;
+                if(n=="left_upper_arm"||n=="left_forearm"||n=="left_hand")part=13;
+                if(n=="right_upper_arm"||n=="right_forearm"||n=="right_hand")part=14;
+            }
             float m[16];cgltf_node_transform_world(node,m);
             for(size_t k=0;k<node->mesh->primitives_count;++k){
                 const auto& p=node->mesh->primitives[k];
@@ -51,7 +60,7 @@ bool loadGLB(const char* path,float x,float y,float z,float scale,bool collision
                     float len=std::sqrt(n.x*n.x+n.y*n.y+n.z*n.z);
                     if(!(len>1e-7f))continue;
                     n={n.x/len,n.y/len,n.z/len};
-                    for(int j=0;j<3;++j)sceneVertices.push_back({pts[j],n,rgb[j],0});
+                    for(int j=0;j<3;++j)sceneVertices.push_back({pts[j],n,rgb[j],part});
                 }
             }
         }
