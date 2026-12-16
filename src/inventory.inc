@@ -15,9 +15,9 @@ class Inventory {
     int screenW=960,screenH=540;
     std::vector<Vertex> mesh;
     const char* name(int id)const{
-        switch(id){case 1:return "WOOD";case 2:return "STONE";case 3:return "APPLE";case 4:return "SWORD";case 5:return "WOOL";case 6:return "BREAD";default:return "EMPTY";}
+        switch(id){case 1:return "WOOD";case 2:return "STONE";case 3:return "APPLE";case 4:return "SWORD";case 5:return "WOOL";case 6:return "BREAD";case 7:return "RIFLE";default:return "EMPTY";}
     }
-    int limit(int id)const{return id==4?1:64;}
+    int limit(int id)const{return (id==4||id==7)?1:64;}
     Rect slotRect(int i)const{
         if(i<9)return {246.f+52*i,474,48,48};
         return {246.f+52*((i-9)%9),154.f+52*((i-9)/9),48,48};
@@ -85,6 +85,7 @@ class Inventory {
         case 3:rect(x+8,y+10,21,21,{.76f,.12f,.10f});rect(x+4,y+14,29,12,{.86f,.20f,.15f});rect(x+17,y+4,3,7,brown);rect(x+20,y+4,9,4,{.28f,.60f,.23f});break;
         case 4:for(int i=0;i<6;++i)rect(x+8+i*4,y+23-i*4,7,7,light);rect(x+4,y+21,14,4,tan);rect(x+9,y+26,4,9,brown);break;
         case 5:rect(x+5,y+10,26,19,light);rect(x+10,y+5,16,7,{.96f,.94f,.87f});rect(x+9,y+13,8,8,{.95f,.94f,.90f});break;
+        case 7:rect(x+1,y+12,29,6,gray);rect(x+4,y+16,10,5,{.27f,.29f,.31f});rect(x+14,y+18,5,11,gray);rect(x+28,y+13,8,3,light);rect(x+14,y+8,9,4,gray);break;
         case 6:rect(x+4,y+11,28,17,tan);rect(x+8,y+7,20,7,{.89f,.65f,.32f});for(int i=0;i<3;++i)rect(x+9+7*i,y+12,3,8,{.96f,.79f,.46f});break;
         }
     }
@@ -101,8 +102,9 @@ class Inventory {
     int hit()const{for(int i=0;i<slots;++i)if((open||i<9)&&slotRect(i).contains(mouseX,mouseY))return i;return -1;}
 public:
     bool open=false;
-    Inventory(){items[0]={4,1};items[1]={1,24};items[2]={2,16};items[3]={3,5};items[4]={6,3};items[9]={5,12};items[10]={1,32};}
+    Inventory(){items[0]={4,1};items[1]={1,24};items[2]={2,16};items[3]={3,5};items[4]={6,3};items[5]={7,1};items[9]={5,12};items[10]={1,32};}
     bool swordEquipped() const {return items[selected].id==4 && items[selected].count>0;}
+    bool rifleEquipped() const {return items[selected].id==7 && items[selected].count>0;}
     void select(int i){selected=(i+9)%9;}
     void scroll(int delta){select(selected-delta);}
     void pointer(float x,float y,int w,int h){layout(w,h);mouseX=(x-ox)/scale;mouseY=(y-oy)/scale;hover=hit();}
@@ -124,7 +126,7 @@ public:
         }else if(held.id&&s.id==held.id){int n=std::min(held.count,limit(s.id)-s.count);s.count+=n;held.count-=n;if(!held.count)held={};}
         else std::swap(s,held);
     }
-    const std::vector<Vertex>& draw(int w,int h){
+    const std::vector<Vertex>& draw(int w,int h,int rounds=0,int reserve=0,bool reloading=false,bool hit=false){
         layout(w,h);mesh.clear();
         V gold{.73f,.56f,.31f},rim{.36f,.27f,.19f},dark{.16f,.13f,.10f},paper{.91f,.82f,.65f};
         if(open){
@@ -139,6 +141,12 @@ public:
             rect(473,269,14,2,paper);rect(479,263,2,14,paper);
             text(246,453,name(items[selected].id),1.5f,paper);
             text(624,453,"B INVENTORY",1.5f,paper);
+            if(rifleEquipped()){
+                char ammo[64];std::snprintf(ammo,sizeof(ammo),"AMMO %d / %d",rounds,reserve);
+                text(744,480,ammo,1.5f,paper);
+                text(744,502,reloading?"RELOADING":"T RELOAD",1.5f,paper);
+                if(hit){rect(470,260,6,2,{1,.7f,.2f});rect(484,278,6,2,{1,.7f,.2f});rect(484,260,6,2,{1,.7f,.2f});rect(470,278,6,2,{1,.7f,.2f});}
+            }
         }
         frame({238,466,480,64},rim,dark,3);
         for(int i=0;i<slots;++i){
