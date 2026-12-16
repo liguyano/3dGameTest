@@ -27,10 +27,10 @@ bool loadGLB(const char* path,float x,float y,float z,float scale,bool collision
             }else if(mikuParts){
                 std::string n=node->name?node->name:"";
                 part=21; // body and head follow the root transform
-                if(n=="L_twin_tail"||n=="L_tail_highlight")part=22;
-                else if(n=="R_twin_tail"||n=="R_tail_highlight")part=23;
-                else if(n=="L_upper_arm"||n=="L_forearm"||n=="L_hand"||n=="L_sleeve"||n=="L_sleeve_cuff"||n=="L_sleeve_panel"||n=="L_sleeve_mark"||n=="L_wrist_cuff")part=24;
-                else if(n=="R_upper_arm"||n=="R_forearm"||n=="R_hand"||n=="R_sleeve"||n=="R_sleeve_cuff"||n=="R_sleeve_panel"||n=="R_sleeve_mark"||n=="R_wrist_cuff")part=25;
+                if(n=="L_twin_tail"||n=="L_tail_highlight"||n.rfind("L_tail_strand_",0)==0)part=22;
+                else if(n=="R_twin_tail"||n=="R_tail_highlight"||n.rfind("R_tail_strand_",0)==0)part=23;
+                else if(n=="L_upper_arm"||n=="L_forearm"||n=="L_hand"||n.rfind("L_hand_",0)==0||n=="L_sleeve"||n=="L_sleeve_cuff"||n=="L_sleeve_panel"||n=="L_sleeve_mark"||n=="L_wrist_cuff")part=24;
+                else if(n=="R_upper_arm"||n=="R_forearm"||n=="R_hand"||n.rfind("R_hand_",0)==0||n=="R_sleeve"||n=="R_sleeve_cuff"||n=="R_sleeve_panel"||n=="R_sleeve_mark"||n=="R_wrist_cuff")part=25;
                 else if(n=="L_leg"||n=="L_stocking"||n=="L_stocking_band"||n=="L_knee"||n=="L_boot_shaft"||n=="L_boot_toe"||n=="L_boot_sole"||n=="L_boot_cuff")part=26;
                 else if(n=="R_leg"||n=="R_stocking"||n=="R_stocking_band"||n=="R_knee"||n=="R_boot_shaft"||n=="R_boot_toe"||n=="R_boot_sole"||n=="R_boot_cuff")part=27;
             }
