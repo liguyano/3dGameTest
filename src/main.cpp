@@ -381,6 +381,23 @@ int main(int,char**){
             SDL_Log("Zombie model missing: copy assets/models/zombie.glb");
     bool zombieLoaded=sceneVertices.size()>zombieStart;
     if(zombieLoaded)house.push_back({zombieX-.35f,0,zombieZ-.35f,.7f,2.02f,.7f,0,0,0,true});
+    // Hatsune Miku NPC: static GLB geometry with GPU-driven rigid-part walk animation.
+    float mikuX=HX-1.4f,mikuZ=HZ+1.2f,mikuYaw=pi/2,mikuPhase=0,mikuGait=0;
+    size_t mikuStart=sceneVertices.size();
+    std::string mikuPath=std::string(SDL_GetBasePath()?SDL_GetBasePath():"")+"assets/models/hatsune_miku_detailed.glb";
+    if(!loadGLB(mikuPath.c_str(),0,0,0,1,false,false,true))
+        loadGLB("assets/models/hatsune_miku_detailed.glb",0,0,0,1,false,false,true);
+    bool mikuLoaded=sceneVertices.size()>mikuStart;
+    if(mikuLoaded)SDL_Log("Hatsune Miku NPC loaded for upstairs bedroom patrol.");
+    else SDL_Log("Hatsune Miku model missing: copy assets/models/hatsune_miku_detailed.glb");
+    const V mikuRoute[4]={
+        {HX-1.4f,HZ+1.2f,0},
+        {HX+1.4f,HZ+1.2f,0},
+        {HX+1.4f,HZ+3.5f,0},
+        {HX-1.4f,HZ+3.5f,0}
+    };
+    int mikuWaypoint=1;
+    float mikuPause=.6f;
     makeSheep(6.5f,3.5f);
     Uint32 staticCount=Uint32(sceneVertices.size());
     doorOpen=false;doorAngle=0;
@@ -533,6 +550,29 @@ int main(int,char**){
         }
         logTime+=animalDt;
         if(logTime>=2){logTime=0;SDL_Log("Sheep animation: x=%.2f, gait=%.2f",actualX,gait);}
+        // Walk a compact rectangular patrol loop in the open front half of the upstairs room.
+        if(mikuLoaded){
+            const V target=mikuRoute[mikuWaypoint];
+            float dx=target.x-mikuX,dz=target.y-mikuZ;
+            float distance=std::sqrt(dx*dx+dz*dz);
+            float targetYaw=std::atan2(dx,dz);
+            float yawDelta=std::remainder(targetYaw-mikuYaw,2*pi);
+            mikuYaw+=std::clamp(yawDelta,-2.8f*animalDt,2.8f*animalDt);
+            bool mikuMoving=false;
+            if(mikuPause>0){
+                mikuPause=std::max(0.f,mikuPause-animalDt);
+            }else if(distance<.09f){
+                mikuWaypoint=(mikuWaypoint+1)%4;
+                mikuPause=.45f;
+            }else{
+                float step=std::min(distance,.78f*animalDt);
+                mikuX+=dx/distance*step;
+                mikuZ+=dz/distance*step;
+                mikuMoving=step>0.0001f;
+            }
+            if(mikuMoving)mikuPhase+=animalDt*8.2f;
+            mikuGait=mikuMoving?std::sin(mikuPhase):0.f;
+        }
         SDL_Event e;
         while(SDL_PollEvent(&e)){
             if(e.type==SDL_EVENT_QUIT)running=false;
@@ -648,7 +688,7 @@ int main(int,char**){
         const auto& uiMesh=inventory.draw(uiW,uiH,rounds,reserve,reloadTime>0,hitEffect>0);
         bool showRifle=!inventory.open&&inventory.rifleEquipped()&&rifleCount>0;
         bool showSword=!inventory.open&&inventory.swordEquipped()&&swordCount>0;
-        if(!renderer.render(pos,yaw,pitch,wire,terrainCount,staticCount,doorCount,doorOpen,sheepStart,sheepCount,legStart,legCount,actualX,actualYaw,gait,uiMesh,swordStart,showSword?swordCount:0,swingTime/swingDuration,attackType,zombieX,zombieZ,zombieYaw,std::sin(zombiePhase)*zombieGait,rifleStart,showRifle?rifleCount:0,flashStart,showRifle&&shotEffect>.12f?flashCount:0,shotEffect/.18f,reloadTime>0?std::sin(pi*reloadTime/1.2f):0.f)){
+        if(!renderer.render(pos,yaw,pitch,wire,terrainCount,staticCount,doorCount,doorOpen,sheepStart,sheepCount,legStart,legCount,actualX,actualYaw,gait,uiMesh,swordStart,showSword?swordCount:0,swingTime/swingDuration,attackType,zombieX,zombieZ,zombieYaw,std::sin(zombiePhase)*zombieGait,rifleStart,showRifle?rifleCount:0,flashStart,showRifle&&shotEffect>.12f?flashCount:0,shotEffect/.18f,reloadTime>0?std::sin(pi*reloadTime/1.2f):0.f,mikuX,mikuZ,mikuYaw,mikuGait)){
             SDL_Log("SDL_GPU rendering failed: %s",SDL_GetError());running=false;
         }
     }
