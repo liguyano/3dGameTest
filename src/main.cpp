@@ -296,6 +296,13 @@ int main(int,char**){
     Uint32 doorCount=Uint32(sceneVertices.size())-staticCount;
     doorOpen=true;boxDraw(doorBlock());doorOpen=false;
     bakeGlass();
+    Uint32 swordStart=Uint32(sceneVertices.size());
+    std::string swordPath=std::string(SDL_GetBasePath()?SDL_GetBasePath():"")+"assets/models/medieval_sword.glb";
+    if(!loadGLB(swordPath.c_str(),0,0,0,1,false))
+        loadGLB("assets/models/medieval_sword.glb",0,0,0,1,false);
+    Uint32 swordCount=Uint32(sceneVertices.size())-swordStart;
+    for(Uint32 i=swordStart;i<sceneVertices.size();++i)sceneVertices[i].part=-3;
+    if(!swordCount)SDL_Log("Sword model missing: copy assets/models/medieval_sword.glb");
     auto* w=SDL_CreateWindow("3dGameTest | SDL_GPU",1280,720,SDL_WINDOW_RESIZABLE|SDL_WINDOW_HIGH_PIXEL_DENSITY);
     if(!w){SDL_Log("%s",SDL_GetError());SDL_Quit();return 1;}
     GpuRenderer renderer;
@@ -309,6 +316,8 @@ int main(int,char**){
     V pos{0,eye,10};float yaw=0,pitch=0,vy=0; bool fly=false, grounded=true;
     bool running=true,locked=true,wire=false;
     Inventory inventory;
+    constexpr float swingDuration=.48f;
+    float swingTime=swingDuration;
     auto toggleInventory=[&](){
         if(inventory.open){if(!inventory.close())return;locked=true;}
         else{inventory.open=true;locked=false;}
@@ -321,6 +330,8 @@ int main(int,char**){
         Uint64 now=SDL_GetTicksNS();float dt=std::min(.05f,float(now-last)*1e-9f);last=now;
         float animalDt=std::min(.25f,float(now-lastAnimalTick)*1e-9f);lastAnimalTick=now;
         sheepTime+=animalDt;
+        swingTime=std::min(swingDuration,swingTime+animalDt);
+        if(inventory.open||!inventory.swordEquipped())swingTime=swingDuration;
         // Walk sideways across the visible meadow; pause and turn at either end.
         float cycle=std::fmod(sheepTime,10.f);
         float travel=cycle<4?cycle:cycle<5?4:cycle<9?9-cycle:0;
@@ -352,6 +363,9 @@ int main(int,char**){
                 if(e.key.scancode==SDL_SCANCODE_F2){fly=!fly;vy=0; if(!fly){pos={HX,eye,HZ+8};yaw=0;pitch=0;}}
                 if(e.key.scancode==SDL_SCANCODE_E && std::hypot(pos.x-HX,pos.z-(HZ+4.8f))<3 && pos.y<3){doorOpen=!doorOpen;if(blocked(pos.x,pos.y-eye,pos.z))doorOpen=!doorOpen;}
                 if(e.key.scancode==SDL_SCANCODE_SPACE && grounded && !fly){vy=5.0f;grounded=false;}
+            }
+            if(e.type==SDL_EVENT_MOUSE_BUTTON_DOWN&&e.button.button==SDL_BUTTON_LEFT&&locked&&!inventory.open&&inventory.swordEquipped()&&swingTime>=swingDuration&&swordCount){
+                swingTime=0;
             }
             if(e.type==SDL_EVENT_MOUSE_WHEEL && !inventory.open){if(e.wheel.y>0)inventory.scroll(1);else if(e.wheel.y<0)inventory.scroll(-1);}
             if(inventory.open&&(e.type==SDL_EVENT_MOUSE_MOTION||e.type==SDL_EVENT_MOUSE_BUTTON_DOWN)){
@@ -385,7 +399,8 @@ int main(int,char**){
         int uiW=0,uiH=0;SDL_GetWindowSize(w,&uiW,&uiH);
         if(inventory.open){float mx=0,my=0;SDL_GetMouseState(&mx,&my);inventory.pointer(mx,my,uiW,uiH);}
         const auto& uiMesh=inventory.draw(uiW,uiH);
-        if(!renderer.render(pos,yaw,pitch,wire,terrainCount,staticCount,doorCount,doorOpen,sheepStart,sheepCount,legStart,legCount,actualX,actualYaw,gait,uiMesh)){
+        bool showSword=!inventory.open&&inventory.swordEquipped()&&swordCount>0;
+        if(!renderer.render(pos,yaw,pitch,wire,terrainCount,staticCount,doorCount,doorOpen,sheepStart,sheepCount,legStart,legCount,actualX,actualYaw,gait,uiMesh,swordStart,showSword?swordCount:0,swingTime/swingDuration)){
             SDL_Log("SDL_GPU rendering failed: %s",SDL_GetError());running=false;
         }
     }
