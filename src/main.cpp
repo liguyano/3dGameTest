@@ -314,9 +314,12 @@ int main(int,char**){
     // Furniture import adds only one collision block per model; do not draw those as boxes.
     size_t originalHouseSize=house.size();
     bool bedLoaded=loadFurniture("medieval_bed.glb",HX-3.3f,3.12f,HZ-3.15f,pi);
-    // Decorative Doraemon plush toy on the foot of the upstairs bed; no collision.
-    bool dollLoaded=loadFurniture("doraemon_doll.glb",HX-3.3f,3.82f,HZ-2.55f,0.0f,false);
-    if(!dollLoaded)SDL_Log("Optional doraemon_doll.glb not found in assets/models");
+    // Bedside table beside the head of the bed; drawer fronts face into the room (+Z).
+    bool nightstandLoaded=loadFurniture("medieval_nightstand.glb",HX-2.05f,3.12f,HZ-4.02f,0.0f);
+    if(!nightstandLoaded)SDL_Log("Optional medieval_nightstand.glb not found in assets/models");
+    // Place the Doraemon plush directly on the nightstand top (0.635 m above the floor).
+    bool dollLoaded=nightstandLoaded&&loadFurniture("doraemon_doll.glb",HX-2.05f,3.755f,HZ-4.02f,0.0f,false);
+    if(!dollLoaded)SDL_Log("Optional doraemon_doll.glb or nightstand model not found in assets/models");
     bool tvLoaded=loadFurniture("television.glb",HX+2.4f,.82f,HZ-4.16f,0);
     // Dining set: long axis along X, two stools on either long side.
     bool tableLoaded=loadFurniture("medieval_table.glb",HX-2.85f,.12f,HZ-.65f,0);
