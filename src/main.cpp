@@ -309,11 +309,20 @@ int main(int,char**){
         house.push_back({mn.x,mn.y,mn.z,mx.x-mn.x,mx.y-mn.y,mx.z-mn.z,0,0,0,true});
         return true;
     };
-    // Draw the house before importing furniture, but omit the old bed if GLB is available.
+    // Import furniture first; omit old procedural furniture when its GLB is available.
     // Furniture import adds only one collision block per model; do not draw those as boxes.
     size_t originalHouseSize=house.size();
     bool bedLoaded=loadFurniture("medieval_bed.glb",HX-3.3f,3.12f,HZ-3.15f,pi);
     bool tvLoaded=loadFurniture("television.glb",HX+2.4f,.82f,HZ-4.16f,0);
+    // Dining set: long axis along X, two stools on either long side.
+    bool tableLoaded=loadFurniture("medieval_table.glb",HX-2.85f,.12f,HZ-.65f,0);
+    size_t stoolMeshStart=sceneVertices.size(),stoolColliderStart=house.size();
+    bool stoolsLoaded=true;
+    for(float x:{-3.35f,-2.35f})for(float z:{-1.48f,.18f}){
+        if(!loadFurniture("medieval_stool.glb",HX+x,.12f,HZ+z,0))stoolsLoaded=false;
+    }
+    // Keep the old pair of stools if any new stool fails to load.
+    if(!stoolsLoaded){sceneVertices.resize(stoolMeshStart);house.resize(stoolColliderStart);}
     std::vector<Block> furnitureColliders(house.begin()+originalHouseSize,house.end());
     house.resize(originalHouseSize);
     if(bedLoaded){
@@ -321,6 +330,16 @@ int main(int,char**){
             return (std::abs(b.x-(HX-4.2f))<.001f&&std::abs(b.y-3.12f)<.001f)||
                    (std::abs(b.x-(HX-4.1f))<.001f&&std::abs(b.y-3.42f)<.001f)||
                    (std::abs(b.x-(HX-4.05f))<.001f&&std::abs(b.y-3.65f)<.001f);
+        }),house.end());
+    }
+    if(tableLoaded||stoolsLoaded){
+        house.erase(std::remove_if(house.begin(),house.end(),[&](const Block& b){
+            auto at=[&](float x,float z,float w,float d){
+                return std::abs(b.x-(HX+x))<.001f&&std::abs(b.y-.12f)<.001f&&
+                       std::abs(b.z-(HZ+z))<.001f&&std::abs(b.w-w)<.001f&&std::abs(b.d-d)<.001f;
+            };
+            return (tableLoaded&&at(-3.7f,-1.3f,1.7f,1.25f))||
+                   (stoolsLoaded&&(at(-4.1f,-1.05f,.35f,.55f)||at(-1.65f,-1.05f,.35f,.55f)));
         }),house.end());
     }
     if(tvLoaded){
