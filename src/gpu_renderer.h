@@ -20,6 +20,7 @@ cbuffer Camera : register(b0, space1) {
     float4 joint; // local pivot x,y,z, swing angle
     float4 weapon; // attack phase, attack type, reserved
     float4 zombie; // x,z,yaw,gait
+    float4 rifle; // cosmetic animation, reload animation, flash, reserved
 };
 struct VSInput { float3 pos:TEXCOORD0; float3 normal:TEXCOORD1; float3 color:TEXCOORD2; float part:TEXCOORD3; };
 struct VSOutput { float4 pos:SV_Position; float3 normal:TEXCOORD0; float3 color:TEXCOORD1; float alpha:TEXCOORD2; };
@@ -28,6 +29,17 @@ VSOutput VSMain(VSInput i) {
     o.alpha=1;
     float3 worldPos=i.pos;
     float3 normal=i.normal;
+    if(i.part<-3.5){
+        // First-person fictional game prop; no real-world ballistics.
+        float3 q=i.pos;
+        float angle=.09*rifle.x-.7*rifle.y;
+        float s=sin(angle),c=cos(angle);
+        q=float3(q.x,c*q.y-s*q.z,s*q.y+c*q.z);
+        q+=float3(.29,-.24-.20*rifle.y,.90-.08*rifle.x);
+        o.pos=float4(q.x*projection.x,q.y*projection.y,q.z*projection.z+projection.w,q.z);
+        o.normal=i.part<-4.5?float3(0,0,0):float3(i.normal.x,c*i.normal.y-s*i.normal.z,s*i.normal.y+c*i.normal.z);
+        o.color=i.color;return o;
+    }
     if(i.part<-2.5){
         // Camera-space view model. Each attack returns exactly to the same idle pose.
         float t=saturate(weapon.x);
@@ -331,7 +343,7 @@ public:
         SDL_Log("Picture image uploaded: %u vertices",pictureVertexCount);
         return true;
     }
-    bool render(V pos,float yaw,float pitch,bool wire,Uint32 groundCount,Uint32 staticCount,Uint32 doorCount,bool open,Uint32 sheepStart,Uint32 sheepCount,const Uint32* legStart,const Uint32* legCount,float sheepX,float sheepYaw,float gait,const std::vector<Vertex>& ui,Uint32 swordStart,Uint32 swordCount,float swingPhase,int attackType,float zx,float zz,float zy,float zg){
+    bool render(V pos,float yaw,float pitch,bool wire,Uint32 groundCount,Uint32 staticCount,Uint32 doorCount,bool open,Uint32 sheepStart,Uint32 sheepCount,const Uint32* legStart,const Uint32* legCount,float sheepX,float sheepYaw,float gait,const std::vector<Vertex>& ui,Uint32 swordStart,Uint32 swordCount,float swingPhase,int attackType,float zx,float zz,float zy,float zg,Uint32 rifleStart,Uint32 rifleCount,Uint32 flashStart,Uint32 flashCount,float kick,float reloadPose){
         auto* cmd=SDL_AcquireGPUCommandBuffer(device);
         if(!cmd)return false;
         SDL_GPUTexture* back=nullptr;Uint32 w=0,h=0;
@@ -355,9 +367,9 @@ public:
         float sy=std::sin(a),cy=std::cos(a),sp=std::sin(b),cp=std::cos(b);
         constexpr float n=.1f,f=150.f;
         float scale=1/std::tan(60.f*pi/360.f);
-        float camera[36]={pos.x,pos.y,pos.z,0,cy,0,sy,0,
+        float camera[40]={pos.x,pos.y,pos.z,0,cy,0,sy,0,
             -sy*sp,cp,cy*sp,0,sy*cp,sp,-cy*cp,0,
-            scale*float(h)/float(w),scale,f/(f-n),-n*f/(f-n),sheepX,3.5f,sheepYaw,1,0,0,0,gait,swingPhase,float(attackType),doorAngle,0,zx,zz,zy,zg};
+            scale*float(h)/float(w),scale,f/(f-n),-n*f/(f-n),sheepX,3.5f,sheepYaw,1,0,0,0,gait,swingPhase,float(attackType),doorAngle,0,zx,zz,zy,zg,kick,reloadPose,flashCount?1.f:0.f,0};
         SDL_GPUColorTargetInfo color{};color.texture=back;
         color.clear_color={.53f,.78f,.95f,1};color.load_op=SDL_GPU_LOADOP_CLEAR;color.store_op=SDL_GPU_STOREOP_STORE;
         SDL_GPUDepthStencilTargetInfo d{};d.texture=depth;d.clear_depth=1;
@@ -388,14 +400,16 @@ public:
         std::sort(panes.begin(),panes.end(),[&](const GlassRange& a,const GlassRange& b){return distance(a)>distance(b);});
         for(const auto& pane:panes)SDL_DrawGPUPrimitives(pass,pane.count,1,pane.first,0);
         // Clear depth only, preserving scene color, for a self-occluding view model.
-        if(swordCount){
+        if(swordCount||rifleCount){
             SDL_EndGPURenderPass(pass);
             color.load_op=SDL_GPU_LOADOP_LOAD;
             d.load_op=SDL_GPU_LOADOP_CLEAR;
             pass=SDL_BeginGPURenderPass(cmd,&color,1,&d);
             SDL_BindGPUGraphicsPipeline(pass,solid);
             SDL_BindGPUVertexBuffers(pass,0,&binding,1);
-            SDL_DrawGPUPrimitives(pass,swordCount,1,swordStart,0);
+            if(swordCount)SDL_DrawGPUPrimitives(pass,swordCount,1,swordStart,0);
+            if(rifleCount)SDL_DrawGPUPrimitives(pass,rifleCount,1,rifleStart,0);
+            if(rifleCount&&flashCount)SDL_DrawGPUPrimitives(pass,flashCount,1,flashStart,0);
         }
         if(uiBytes){
             SDL_BindGPUGraphicsPipeline(pass,uiPipeline);
