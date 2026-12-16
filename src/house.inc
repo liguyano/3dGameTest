@@ -1,8 +1,10 @@
 // Procedural two-storey timber house and simple player collision.
 #include <vector>
-struct Block {float x,y,z,w,h,d,r,g,b; bool solid;};
+struct Block {float x,y,z,w,h,d,r,g,b; bool solid;bool glass=false;};
 std::vector<Block> house;
 constexpr float HX=10, HZ=-7;
+struct GlassRange { Uint32 first,count; V center; };
+std::vector<GlassRange> glassRanges;
 bool doorOpen=false;
 void add(float x,float y,float z,float w,float h,float d,float r,float g,float b,bool solid=true){
     house.push_back({HX+x,y,HZ+z,w,h,d,r,g,b,solid});
@@ -16,27 +18,66 @@ void boxDraw(const Block& b){
     meshScale(b.w/2,b.h/2,b.d/2);cube();meshPop();
 }
 Block doorBlock(){return {HX+(doorOpen?-.95f:-.95f),.12f,HZ+(doorOpen?2.15f:4.72f),doorOpen?.12f:1.9f,2.35f,doorOpen?2.57f:.16f,.46f,.24f,.10f,true};}
+// Window wall segment: actual opening, solid glass collision, timber frame.
+void windowPanel(float x,float y,float z,float span,float height,bool side){
+    float inset=(span-1.8f)*.5f, sill=.90f, wh=1.28f;
+    auto wall=[&](float u,float v,float w,float h){
+        if(side)plaster(x,y+v,z+u,.22f,h,w);
+        else plaster(x+u,y+v,z,w,h,.22f);
+    };
+    auto frame=[&](float u,float v,float w,float h){
+        if(side)wood(x-.06f,y+v,z+u,.34f,h,w);
+        else wood(x+u,y+v,z-.06f,w,h,.34f);
+    };
+    wall(0,0,span,sill);wall(0,sill+wh,span,height-sill-wh);
+    wall(0,sill,inset,wh);wall(inset+1.8f,sill,inset,wh);
+    if(side)add(x+.09f,y+sill,z+inset,.04f,wh,1.8f,.62f,.82f,.92f);
+    else add(x+inset,y+sill,z+.09f,1.8f,wh,.04f,.62f,.82f,.92f);
+    house.back().glass=true;
+    frame(inset-.065f,sill-.065f,.13f,wh+.13f);
+    frame(inset+1.735f,sill-.065f,.13f,wh+.13f);
+    frame(inset-.065f,sill-.065f,1.93f,.13f);
+    frame(inset-.065f,sill+wh-.065f,1.93f,.13f);
+    frame(inset+.85f,sill,.10f,wh);
+    frame(inset,sill+wh*.5f-.05f,1.8f,.10f);
+}
+void bakeGlass(){
+    for(const auto& b:house){
+        if(!b.glass)continue;
+        Uint32 first=Uint32(sceneVertices.size());
+        meshColor(b.r,b.g,b.b);
+        if(b.w<b.d){
+            float x=b.x+b.w*.5f;
+            quad({x,b.y,b.z},{x,b.y+b.h,b.z},{x,b.y+b.h,b.z+b.d},{x,b.y,b.z+b.d});
+        }else{
+            float z=b.z+b.d*.5f;
+            quad({b.x,b.y,z},{b.x+b.w,b.y,z},{b.x+b.w,b.y+b.h,z},{b.x,b.y+b.h,z});
+        }
+        for(Uint32 i=first;i<sceneVertices.size();++i)sceneVertices[i].part=-2;
+        glassRanges.push_back({first,Uint32(sceneVertices.size())-first,{b.x+b.w*.5f,b.y+b.h*.5f,b.z+b.d*.5f}});
+    }
+}
+
 void buildHouse(){
     // Local bounds x=-5..5, z=-5..5. Entrance faces +z.
     wood(-5,0,-5,10,.12f,10);
-    // Full side and back walls, with framed decorative windows.
+    // Window apertures on both storeys; the rear ground floor retains the fireplace wall.
     for(float x:{-5.f,4.78f}){
-        plaster(x,.12f,-5,.22f,6,10);
-        for(int z=-5;z<=4;z+=3)wood(x-.04f,.12f,float(z),.3f,6,.18f,false);
+        for(float z:{-5.f,0.f}){
+            windowPanel(x,.12f,z,5,3,true);
+            windowPanel(x,3.12f,z,5,3,true);
+        }
+        for(float z:{-5.f,-.09f,4.82f})wood(x-.04f,.12f,z,.3f,6,.18f,false);
     }
-    plaster(-4.78f,.12f,-5,9.56f,6,.22f);
-    // Actual open doorway and front window apertures.
-    for(float x:{-5.f,1.f}){
-        plaster(x,.12f,4.78f,4,1,.22f);
-        plaster(x,2.35f,4.78f,4,.77f,.22f);
-        plaster(x,1.12f,4.78f,1,1.23f,.22f);
-        plaster(x+3,1.12f,4.78f,1,1.23f,.22f);
-        add(x+1,1.12f,4.88f,2,1.23f,.045f,.28f,.55f,.69f);
-        wood(x+1.95f,1.12f,4.83f,.1f,1.23f,.16f,false);
-        wood(x+1,1.69f,4.83f,2,.1f,.16f,false);
-    }
+    plaster(-4.78f,.12f,-5,9.56f,3,.22f);
+    windowPanel(-4.78f,3.12f,-5,4.78f,3,false);
+    windowPanel(0,3.12f,-5,4.78f,3,false);
+    // Front entrance and flanking windows.
+    windowPanel(-5,.12f,4.78f,4,3,false);
+    windowPanel(1,.12f,4.78f,4,3,false);
     plaster(-1,2.47f,4.78f,2,.65f,.22f);
-    plaster(-5,3.12f,4.78f,10,3,.22f);
+    windowPanel(-5,3.12f,4.78f,5,3,false);
+    windowPanel(0,3.12f,4.78f,5,3,false);
     for(float x:{-4.8f,-1.08f,.92f,4.6f})wood(x,.12f,4.67f,.22f,6,.38f,false);
     for(float y:{.12f,3.02f,5.92f}){
         wood(-5,y,4.68f,10,.2f,.36f,false);
@@ -73,7 +114,7 @@ void buildHouse(){
     // Roof panels as sloped geometry, plus gables in drawHouse.
 }
 void drawHouse(){
-    for(const auto& b:house)boxDraw(b);
+    for(const auto& b:house)if(!b.glass)boxDraw(b);
     meshPush();meshTranslate(HX,0,HZ);
     meshColor(.31f,.12f,.08f);
     
