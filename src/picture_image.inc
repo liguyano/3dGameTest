@@ -51,7 +51,7 @@ bool buildPictureImageMesh(const char* path,float centerX,float bottomY,float ce
     const float cell=std::min(canvasW/float(gridW),canvasH/float(gridH));
     const float drawW=cell*gridW,drawH=cell*gridH;
     const float left=-drawW*.5f,centerY=bottomY+canvasCenterOffsetY;
-    const float cz=std::cos(yaw),sz=std::sin(yaw),localZ=canvasFrontZ;
+    const float cz=std::cos(yaw),sz=std::sin(yaw);
     const V normal{sz,0,cz};
     auto point=[&](float u,float y,float zOffset)->V{
         return {centerX+cz*u+sz*zOffset,y,centerZ-sz*u+cz*zOffset};
@@ -88,8 +88,8 @@ bool buildPictureImageMesh(const char* path,float centerX,float bottomY,float ce
                 (float(b)*alpha+210.f*(1.f-alpha))/255.f
             };
             const float x0=left+float(col)*cell,x1=x0+cell;
-            V p0=point(x0,yBottom),p1=point(x1,yBottom);
-            V p2=point(x1,yTop),p3=point(x0,yTop);
+            V p0=point(x0,yBottom,canvasFrontZ),p1=point(x1,yBottom,canvasFrontZ);
+            V p2=point(x1,yTop,canvasFrontZ),p3=point(x0,yTop,canvasFrontZ);
             out.push_back({p0,normal,color,0});
             out.push_back({p1,normal,color,0});
             out.push_back({p2,normal,color,0});
