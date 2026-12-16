@@ -290,6 +290,11 @@ int main(int,char**){
     std::string modelPath=std::string(SDL_GetBasePath()?SDL_GetBasePath():"")+"assets/models/medieval_cart.glb";
     if(!loadGLB(modelPath.c_str(),0,0,5.0f,1.0f))
         loadGLB("assets/models/medieval_cart.glb",0,0,5.0f,1.0f);
+    // Static zombie preview, facing the spawn (+Z), included in the opaque scene.
+    std::string zombiePath=std::string(SDL_GetBasePath()?SDL_GetBasePath():"")+"assets/models/zombie.glb";
+    if(!loadGLB(zombiePath.c_str(),2.8f,0,5.8f,1.0f))
+        if(!loadGLB("assets/models/zombie.glb",2.8f,0,5.8f,1.0f))
+            SDL_Log("Zombie model missing: copy assets/models/zombie.glb");
     makeSheep(6.5f,3.5f);
     Uint32 staticCount=Uint32(sceneVertices.size());
     doorOpen=false;boxDraw(doorBlock());
