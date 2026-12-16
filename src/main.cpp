@@ -302,9 +302,32 @@ int main(int,char**){
     if(zombieLoaded)house.push_back({zombieX-.35f,0,zombieZ-.35f,.7f,2.02f,.7f,0,0,0,true});
     makeSheep(6.5f,3.5f);
     Uint32 staticCount=Uint32(sceneVertices.size());
-    doorOpen=false;boxDraw(doorBlock());
+    doorOpen=false;doorAngle=0;
+    std::string doorPath=std::string(SDL_GetBasePath()?SDL_GetBasePath():"")+"assets/models/medieval_door.glb";
+    bool importedDoor=loadGLB(doorPath.c_str(),0,0,0,1,false);
+    if(!importedDoor)importedDoor=loadGLB("assets/models/medieval_door.glb",0,0,0,1,false);
+    if(importedDoor){
+        // Fit the imported mesh into the existing opening, with the left edge as hinge.
+        V lo=sceneVertices[staticCount].pos,hi=lo;
+        for(size_t i=staticCount;i<sceneVertices.size();++i){
+            V p=sceneVertices[i].pos;
+            lo={std::min(lo.x,p.x),std::min(lo.y,p.y),std::min(lo.z,p.z)};
+            hi={std::max(hi.x,p.x),std::max(hi.y,p.y),std::max(hi.z,p.z)};
+        }
+        float sx=1.9f/std::max(.001f,hi.x-lo.x),sy=2.35f/std::max(.001f,hi.y-lo.y);
+        for(size_t i=staticCount;i<sceneVertices.size();++i){
+            auto& v=sceneVertices[i];
+            v.pos={ (v.pos.x-lo.x)*sx,(v.pos.y-lo.y)*sy,v.pos.z-(lo.z+hi.z)*.5f };
+            V n={v.normal.x/sx,v.normal.y/sy,v.normal.z};
+            float len=std::sqrt(n.x*n.x+n.y*n.y+n.z*n.z);
+            if(len>0)v.normal={n.x/len,n.y/len,n.z/len};
+        }
+    }else{
+        SDL_Log("Door model missing; using fallback wooden slab");
+        boxDraw({0,0,-.06f,1.9f,2.35f,.12f,.46f,.24f,.10f,true});
+    }
     Uint32 doorCount=Uint32(sceneVertices.size())-staticCount;
-    doorOpen=true;boxDraw(doorBlock());doorOpen=false;
+    for(size_t i=staticCount;i<sceneVertices.size();++i)sceneVertices[i].part=20;
     bakeGlass();
     Uint32 swordStart=Uint32(sceneVertices.size());
     std::string swordPath=std::string(SDL_GetBasePath()?SDL_GetBasePath():"")+"assets/models/medieval_sword.glb";
@@ -380,7 +403,7 @@ int main(int,char**){
                 if(e.key.scancode==SDL_SCANCODE_R){pos={0,eye,10};yaw=0;pitch=0;vy=0;}
                 if(e.key.scancode==SDL_SCANCODE_H){pos={HX,eye,HZ+8};yaw=0;pitch=0;vy=0;}
                 if(e.key.scancode==SDL_SCANCODE_F2){fly=!fly;vy=0; if(!fly){pos={HX,eye,HZ+8};yaw=0;pitch=0;}}
-                if(e.key.scancode==SDL_SCANCODE_E && std::hypot(pos.x-HX,pos.z-(HZ+4.8f))<3 && pos.y<3){doorOpen=!doorOpen;if(blocked(pos.x,pos.y-eye,pos.z))doorOpen=!doorOpen;}
+                if(e.key.scancode==SDL_SCANCODE_E && std::hypot(pos.x-HX,pos.z-(HZ+4.8f))<3 && pos.y<3){doorOpen=!doorOpen;}
                 if(e.key.scancode==SDL_SCANCODE_SPACE && grounded && !fly){vy=5.0f;grounded=false;}
             }
             if(e.type==SDL_EVENT_MOUSE_BUTTON_DOWN&&e.button.button==SDL_BUTTON_LEFT&&locked&&!inventory.open&&inventory.swordEquipped()&&swordCount){
@@ -396,6 +419,15 @@ int main(int,char**){
             if(e.type==SDL_EVENT_MOUSE_MOTION&&locked&&!inventory.open){
                 yaw+=e.motion.xrel*.12f;pitch=std::clamp(pitch-e.motion.yrel*.12f,-89.f,89.f);
             }
+        }
+        // Sweep the hinge in small angular steps; stop if the leaf would hit the player.
+        float desiredDoor=doorOpen?pi*.5f:0.f;
+        float deltaDoor=std::clamp(desiredDoor-doorAngle,-2.8f*dt,2.8f*dt);
+        int doorSteps=std::max(1,int(std::ceil(std::abs(deltaDoor)/.025f)));
+        for(int j=0;j<doorSteps;++j){
+            float next=doorAngle+deltaDoor/doorSteps;
+            if(!fly&&doorHits(pos.x,pos.y-eye,pos.z,next))break;
+            doorAngle=next;
         }
         if(!inventory.open){
         const bool* k=SDL_GetKeyboardState(nullptr);
