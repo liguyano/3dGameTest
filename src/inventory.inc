@@ -132,12 +132,12 @@ public:
             text(250,104,"INVENTORY",3,paper);text(630,112,"27 SLOTS",1.5f,paper);
             text(246,321,"LEFT CLICK MOVE / MERGE",1.5f,paper);
             text(246,339,"RIGHT CLICK SPLIT / PLACE ONE",1.5f,paper);
-            text(246,373,"I / TAB / ESC CLOSE",1.5f,paper);
+            text(246,373,"B / ESC CLOSE",1.5f,paper);
             if(hover>=0&&items[hover].id){text(246,396,name(items[hover].id),2,paper);}
         }else{
             rect(473,269,14,2,paper);rect(479,263,2,14,paper);
             text(246,453,name(items[selected].id),1.5f,paper);
-            text(624,453,"I INVENTORY",1.5f,paper);
+            text(624,453,"B INVENTORY",1.5f,paper);
         }
         frame({238,466,480,64},rim,dark,3);
         for(int i=0;i<slots;++i){
