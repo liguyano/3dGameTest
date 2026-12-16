@@ -137,7 +137,7 @@ class GpuRenderer {
     SDL_GPUBuffer* pictureBuffer=nullptr;
     SDL_GPUTransferBuffer* pictureTransfer=nullptr;
     Uint32 pictureVertexCount=0;
-    static constexpr Uint32 pictureCapacity=192u*192u*6u*sizeof(Vertex);
+    static constexpr Uint32 pictureCapacity=(192u*192u*6u+6u)*sizeof(Vertex);
     SDL_GPUGraphicsPipeline* uiPipeline=nullptr;
     SDL_GPUGraphicsPipeline* glassPipeline=nullptr;
     static constexpr Uint32 uiCapacity=120000*sizeof(Vertex);
