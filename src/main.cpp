@@ -445,7 +445,7 @@ int main(int,char**){
         if(!pictureFrameLoaded)return false;
         const float a=yaw*pi/180.f,b=pitch*pi/180.f;
         V dir{std::sin(a)*std::cos(b),std::sin(b),-std::cos(a)*std::cos(b)};
-        const float planeZ=pictureZ+.095f;
+        const float planeZ=pictureZ+.096f;
         if(dir.z>=-.05f)return false;
         const float t=(planeZ-pos.z)/dir.z;
         if(t<0.f||t>3.8f)return false;
