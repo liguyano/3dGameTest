@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(3dGameTest LANGUAGES CXX)
+project(3dGameTest LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
@@ -50,6 +50,29 @@ elseif(WIN32 AND TARGET SDL3::SDL3-shared)
         COMMAND ${CMAKE_COMMAND} -E copy_if_different
         $<TARGET_FILE:SDL3::SDL3-shared> $<TARGET_FILE_DIR:3dGameTest>
         VERBATIM)
+endif()
+
+
+# Local SDL3_image 3.4.8 SDK (prebuilt MinGW package or source tree).
+set(IMAGE_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/SDL3_image-3.4.8")
+set(IMAGE_PREFIX "${IMAGE_ROOT}/${SDL3_MINGW_ARCH}")
+list(PREPEND CMAKE_PREFIX_PATH "${IMAGE_PREFIX}" "${IMAGE_ROOT}")
+if(EXISTS "${IMAGE_ROOT}/CMakeLists.txt" AND NOT EXISTS "${IMAGE_PREFIX}/lib/cmake/SDL3_image/SDL3_imageConfig.cmake")
+    set(SDLIMAGE_SAMPLES OFF CACHE BOOL "" FORCE)
+    set(SDLIMAGE_TESTS OFF CACHE BOOL "" FORCE)
+    add_subdirectory("${IMAGE_ROOT}" EXCLUDE_FROM_ALL)
+else()
+    find_package(SDL3_image CONFIG REQUIRED)
+endif()
+target_link_libraries(3dGameTest PRIVATE SDL3_image::SDL3_image comdlg32)
+file(GLOB IMAGE_RUNTIME_DLLS "${IMAGE_PREFIX}/bin/*.dll" "${IMAGE_ROOT}/bin/*.dll")
+foreach(dll IN LISTS IMAGE_RUNTIME_DLLS)
+    add_custom_command(TARGET 3dGameTest POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different "${dll}" "$<TARGET_FILE_DIR:3dGameTest>" VERBATIM)
+endforeach()
+if(TARGET SDL3_image::SDL3_image-shared)
+    add_custom_command(TARGET 3dGameTest POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:SDL3_image::SDL3_image-shared>" "$<TARGET_FILE_DIR:3dGameTest>" VERBATIM)
 endif()
 
 # Header-only glTF parser. Prefer a locally supplied header, otherwise fetch v1.15.
