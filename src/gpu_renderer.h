@@ -19,6 +19,7 @@ cbuffer Camera : register(b0, space1) {
     float4 animal; // x,z,yaw, enabled
     float4 joint; // local pivot x,y,z, swing angle
     float4 weapon; // attack phase, attack type, reserved
+    float4 zombie; // x,z,yaw,gait
 };
 struct VSInput { float3 pos:TEXCOORD0; float3 normal:TEXCOORD1; float3 color:TEXCOORD2; float part:TEXCOORD3; };
 struct VSOutput { float4 pos:SV_Position; float3 normal:TEXCOORD0; float3 color:TEXCOORD1; float alpha:TEXCOORD2; };
@@ -75,7 +76,25 @@ VSOutput VSMain(VSInput i) {
     else if(i.part<-.5){
         o.pos=float4(i.pos.xy,0,1);o.normal=float3(0,0,0);o.color=i.color;return o;
     }
-    if(i.part>0.5){
+    if(i.part>9.5){
+        float3 q=i.pos;
+        float3 pivot=float3(0,0,0);
+        float angle=0;
+        if(i.part==11||i.part==12){
+            pivot=float3(i.part==11?-.13:.13,.86,0);
+            angle=(i.part==11?1:-1)*zombie.w*.43;
+        }else if(i.part==13||i.part==14){
+            pivot=float3(i.part==13?-.34:.34,1.48,0);
+            angle=(i.part==13?-1:1)*zombie.w*.13;
+        }
+        float s=sin(angle),c=cos(angle);
+        float3 v=q-pivot;
+        q=pivot+float3(v.x,c*v.y-s*v.z,s*v.y+c*v.z);
+        normal=float3(normal.x,c*normal.y-s*normal.z,s*normal.y+c*normal.z);
+        s=sin(zombie.z);c=cos(zombie.z);
+        worldPos=float3(zombie.x+c*q.x+s*q.z,q.y+.045*abs(zombie.w),zombie.y-s*q.x+c*q.z);
+        normal=float3(c*normal.x+s*normal.z,normal.y,-s*normal.x+c*normal.z);
+    }else if(i.part>0.5){
         float3 q=i.pos-float3(6.5,0,3.5);
         float3 pivot=float3(i.part<2.5?-.34:.34,.73,(i.part==1||i.part==3)?-.53:.53);
         float angle=i.part>4.5?0:((i.part==1||i.part==4)?joint.w:-joint.w);
@@ -276,7 +295,7 @@ public:
         SDL_Log("Static GPU mesh: %u vertices, %u bytes (one upload)",Uint32(mesh.size()),bytes);
         return ok;
     }
-    bool render(V pos,float yaw,float pitch,bool wire,Uint32 groundCount,Uint32 staticCount,Uint32 doorCount,bool open,Uint32 sheepStart,Uint32 sheepCount,const Uint32* legStart,const Uint32* legCount,float sheepX,float sheepYaw,float gait,const std::vector<Vertex>& ui,Uint32 swordStart,Uint32 swordCount,float swingPhase,int attackType){
+    bool render(V pos,float yaw,float pitch,bool wire,Uint32 groundCount,Uint32 staticCount,Uint32 doorCount,bool open,Uint32 sheepStart,Uint32 sheepCount,const Uint32* legStart,const Uint32* legCount,float sheepX,float sheepYaw,float gait,const std::vector<Vertex>& ui,Uint32 swordStart,Uint32 swordCount,float swingPhase,int attackType,float zx,float zz,float zy,float zg){
         auto* cmd=SDL_AcquireGPUCommandBuffer(device);
         if(!cmd)return false;
         SDL_GPUTexture* back=nullptr;Uint32 w=0,h=0;
@@ -300,9 +319,9 @@ public:
         float sy=std::sin(a),cy=std::cos(a),sp=std::sin(b),cp=std::cos(b);
         constexpr float n=.1f,f=150.f;
         float scale=1/std::tan(60.f*pi/360.f);
-        float camera[32]={pos.x,pos.y,pos.z,0,cy,0,sy,0,
+        float camera[36]={pos.x,pos.y,pos.z,0,cy,0,sy,0,
             -sy*sp,cp,cy*sp,0,sy*cp,sp,-cy*cp,0,
-            scale*float(h)/float(w),scale,f/(f-n),-n*f/(f-n),sheepX,3.5f,sheepYaw,1,0,0,0,gait,swingPhase,float(attackType),0,0};
+            scale*float(h)/float(w),scale,f/(f-n),-n*f/(f-n),sheepX,3.5f,sheepYaw,1,0,0,0,gait,swingPhase,float(attackType),0,0,zx,zz,zy,zg};
         SDL_GPUColorTargetInfo color{};color.texture=back;
         color.clear_color={.53f,.78f,.95f,1};color.load_op=SDL_GPU_LOADOP_CLEAR;color.store_op=SDL_GPU_STOREOP_STORE;
         SDL_GPUDepthStencilTargetInfo d{};d.texture=depth;d.clear_depth=1;
