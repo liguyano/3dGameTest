@@ -283,7 +283,52 @@ int main(int,char**){
         if(i<3)shapes[i]();else cylinder(i==4);
         meshPop();
     }
+    // Replace the three original upstairs bed blocks only when the model loads.
+    auto loadFurniture=[&](const char* file,float x,float y,float z,float yaw){
+        std::string relative=std::string("assets/models/")+file;
+        std::string full=std::string(SDL_GetBasePath()?SDL_GetBasePath():"")+relative;
+        size_t first=sceneVertices.size();
+        if(!loadGLB(full.c_str(),0,0,0,1,false)&&!loadGLB(relative.c_str(),0,0,0,1,false))return false;
+        V lo=sceneVertices[first].pos,hi=lo;
+        for(size_t i=first;i<sceneVertices.size();++i){
+            V p=sceneVertices[i].pos;
+            lo={std::min(lo.x,p.x),std::min(lo.y,p.y),std::min(lo.z,p.z)};
+            hi={std::max(hi.x,p.x),std::max(hi.y,p.y),std::max(hi.z,p.z)};
+        }
+        float c=std::cos(yaw),s=std::sin(yaw);
+        V mn{1e9f,1e9f,1e9f},mx{-1e9f,-1e9f,-1e9f};
+        for(size_t i=first;i<sceneVertices.size();++i){
+            auto& v=sceneVertices[i];
+            float u=v.pos.x-(lo.x+hi.x)*.5f,w=v.pos.z-(lo.z+hi.z)*.5f;
+            v.pos={x+c*u+s*w,y+v.pos.y-lo.y,z-s*u+c*w};
+            V n=v.normal;v.normal={c*n.x+s*n.z,n.y,-s*n.x+c*n.z};
+            V p=v.pos;
+            mn={std::min(mn.x,p.x),std::min(mn.y,p.y),std::min(mn.z,p.z)};
+            mx={std::max(mx.x,p.x),std::max(mx.y,p.y),std::max(mx.z,p.z)};
+        }
+        house.push_back({mn.x,mn.y,mn.z,mx.x-mn.x,mx.y-mn.y,mx.z-mn.z,0,0,0,true});
+        return true;
+    };
+    // Draw the house before importing furniture, but omit the old bed if GLB is available.
+    // Furniture import adds only one collision block per model; do not draw those as boxes.
+    size_t originalHouseSize=house.size();
+    bool bedLoaded=loadFurniture("medieval_bed.glb",HX-3.3f,3.12f,HZ-3.15f,pi);
+    bool tvLoaded=loadFurniture("television.glb",HX+2.4f,.82f,HZ-4.16f,0);
+    std::vector<Block> furnitureColliders(house.begin()+originalHouseSize,house.end());
+    house.resize(originalHouseSize);
+    if(bedLoaded){
+        house.erase(std::remove_if(house.begin(),house.end(),[](const Block& b){
+            return (std::abs(b.x-(HX-4.2f))<.001f&&std::abs(b.y-3.12f)<.001f)||
+                   (std::abs(b.x-(HX-4.1f))<.001f&&std::abs(b.y-3.42f)<.001f)||
+                   (std::abs(b.x-(HX-4.05f))<.001f&&std::abs(b.y-3.65f)<.001f);
+        }),house.end());
+    }
+    if(tvLoaded){
+        wood(1.55f,.12f,-4.55f,1.7f,.70f,.78f);
+        add(1.52f,.76f,-4.58f,1.76f,.06f,.84f,.52f,.31f,.15f);
+    }
     drawHouse();
+    house.insert(house.end(),furnitureColliders.begin(),furnitureColliders.end());
     drawTrees();
     makeCow(-3.5f,-5.5f);
     // Resolve assets relative to the executable, then the current directory.
