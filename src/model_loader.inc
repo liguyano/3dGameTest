@@ -4,7 +4,7 @@
 #include <string>
 #include <limits>
 
-bool loadGLB(const char* path,float x,float y,float z,float scale){
+bool loadGLB(const char* path,float x,float y,float z,float scale,bool collision=true){
     cgltf_options opt{};cgltf_data* data=nullptr;
     if(cgltf_parse_file(&opt,path,&data)!=cgltf_result_success){
         SDL_Log("Cannot open model: %s",path);return false;
@@ -71,6 +71,6 @@ bool loadGLB(const char* path,float x,float y,float z,float scale){
         lo={std::min(lo.x,p.x),std::min(lo.y,p.y),std::min(lo.z,p.z)};
         hi={std::max(hi.x,p.x),std::max(hi.y,p.y),std::max(hi.z,p.z)};
     }
-    house.push_back({lo.x,lo.y,lo.z,hi.x-lo.x,hi.y-lo.y,hi.z-lo.z,0,0,0,true});
+    if(collision)house.push_back({lo.x,lo.y,lo.z,hi.x-lo.x,hi.y-lo.y,hi.z-lo.z,0,0,0,true});
     return true;
 }
