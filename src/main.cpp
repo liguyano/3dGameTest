@@ -268,6 +268,7 @@ void makeCow(float x,float z){
 }
 
 #include "model_loader.inc"
+#include "nameplate.inc"
 #include "gpu_renderer.h"
 #include "inventory.inc"
 int main(int,char**){
@@ -351,6 +352,7 @@ int main(int,char**){
         add(1.52f,.76f,-4.58f,1.76f,.06f,.84f,.52f,.31f,.15f);
     }
     drawHouse();
+    buildNameplate();
     house.insert(house.end(),furnitureColliders.begin(),furnitureColliders.end());
     drawTrees();
     makeCow(-3.5f,-5.5f);
