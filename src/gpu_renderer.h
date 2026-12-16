@@ -134,6 +134,10 @@ class GpuRenderer {
     SDL_GPUBuffer* vertices=nullptr;
     SDL_GPUBuffer* uiBuffer=nullptr;
     SDL_GPUTransferBuffer* uiTransfer=nullptr;
+    SDL_GPUBuffer* pictureBuffer=nullptr;
+    SDL_GPUTransferBuffer* pictureTransfer=nullptr;
+    Uint32 pictureVertexCount=0;
+    static constexpr Uint32 pictureCapacity=192u*192u*6u*sizeof(Vertex);
     SDL_GPUGraphicsPipeline* uiPipeline=nullptr;
     SDL_GPUGraphicsPipeline* glassPipeline=nullptr;
     static constexpr Uint32 uiCapacity=120000*sizeof(Vertex);
@@ -240,6 +244,8 @@ public:
         if(vertices)SDL_ReleaseGPUBuffer(device,vertices);
         if(uiBuffer)SDL_ReleaseGPUBuffer(device,uiBuffer);
         if(uiTransfer)SDL_ReleaseGPUTransferBuffer(device,uiTransfer);
+        if(pictureBuffer)SDL_ReleaseGPUBuffer(device,pictureBuffer);
+        if(pictureTransfer)SDL_ReleaseGPUTransferBuffer(device,pictureTransfer);
         if(uiPipeline)SDL_ReleaseGPUGraphicsPipeline(device,uiPipeline);
         if(glassPipeline)SDL_ReleaseGPUGraphicsPipeline(device,glassPipeline);
         if(solid)SDL_ReleaseGPUGraphicsPipeline(device,solid);
@@ -276,6 +282,11 @@ public:
         SDL_GPUTransferBufferCreateInfo ut{};ut.usage=SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;ut.size=uiCapacity;
         uiTransfer=SDL_CreateGPUTransferBuffer(device,&ut);
         if(!uiBuffer||!uiTransfer)return false;
+        SDL_GPUBufferCreateInfo pb{};pb.usage=SDL_GPU_BUFFERUSAGE_VERTEX;pb.size=pictureCapacity;
+        pictureBuffer=SDL_CreateGPUBuffer(device,&pb);
+        SDL_GPUTransferBufferCreateInfo pt{};pt.usage=SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;pt.size=pictureCapacity;
+        pictureTransfer=SDL_CreateGPUTransferBuffer(device,&pt);
+        if(!pictureBuffer||!pictureTransfer)return false;
         if(!lines)SDL_Log("Wireframe unavailable; F1 will use solid rendering.");
         Uint32 bytes=Uint32(mesh.size()*sizeof(Vertex));
         SDL_GPUBufferCreateInfo b{};b.usage=SDL_GPU_BUFFERUSAGE_VERTEX;b.size=bytes;
@@ -298,6 +309,27 @@ public:
         SDL_ReleaseGPUTransferBuffer(device,transfer);
         SDL_Log("Static GPU mesh: %u vertices, %u bytes (one upload)",Uint32(mesh.size()),bytes);
         return ok;
+    }
+    bool uploadPicture(const std::vector<Vertex>& mesh){
+        if(mesh.empty()){pictureVertexCount=0;return true;}
+        Uint32 bytes=Uint32(mesh.size()*sizeof(Vertex));
+        if(bytes>pictureCapacity){SDL_Log("Picture image mesh too large: %u bytes",bytes);return false;}
+        void* mapped=SDL_MapGPUTransferBuffer(device,pictureTransfer,true);
+        if(!mapped)return false;
+        std::memcpy(mapped,mesh.data(),bytes);
+        SDL_UnmapGPUTransferBuffer(device,pictureTransfer);
+        auto* cmd=SDL_AcquireGPUCommandBuffer(device);
+        if(!cmd)return false;
+        auto* copy=SDL_BeginGPUCopyPass(cmd);
+        if(!copy){SDL_CancelGPUCommandBuffer(cmd);return false;}
+        SDL_GPUTransferBufferLocation src{};src.transfer_buffer=pictureTransfer;
+        SDL_GPUBufferRegion dst{};dst.buffer=pictureBuffer;dst.size=bytes;
+        SDL_UploadToGPUBuffer(copy,&src,&dst,true);
+        SDL_EndGPUCopyPass(copy);
+        if(!SDL_SubmitGPUCommandBuffer(cmd))return false;
+        pictureVertexCount=Uint32(mesh.size());
+        SDL_Log("Picture image uploaded: %u vertices",pictureVertexCount);
+        return true;
     }
     bool render(V pos,float yaw,float pitch,bool wire,Uint32 groundCount,Uint32 staticCount,Uint32 doorCount,bool open,Uint32 sheepStart,Uint32 sheepCount,const Uint32* legStart,const Uint32* legCount,float sheepX,float sheepYaw,float gait,const std::vector<Vertex>& ui,Uint32 swordStart,Uint32 swordCount,float swingPhase,int attackType,float zx,float zz,float zy,float zg){
         auto* cmd=SDL_AcquireGPUCommandBuffer(device);
@@ -341,6 +373,14 @@ public:
         SDL_DrawGPUPrimitives(pass,sheepStart-groundCount,1,groundCount,0);
         SDL_DrawGPUPrimitives(pass,doorCount,1,staticCount,0);
         SDL_DrawGPUPrimitives(pass,sheepCount,1,sheepStart,0);
+        // User-selected picture pixels are a dynamic world-space mesh on the frame canvas.
+        if(pictureVertexCount){
+            SDL_BindGPUGraphicsPipeline(pass,solid);
+            SDL_GPUBufferBinding pictureBinding{};pictureBinding.buffer=pictureBuffer;
+            SDL_BindGPUVertexBuffers(pass,0,&pictureBinding,1);
+            SDL_DrawGPUPrimitives(pass,pictureVertexCount,1,0,0);
+            SDL_BindGPUVertexBuffers(pass,0,&binding,1);
+        }
         // Draw glass after opaque geometry, farthest first, keeping opaque depth testing.
         SDL_BindGPUGraphicsPipeline(pass,glassPipeline);
         auto panes=glassRanges;
