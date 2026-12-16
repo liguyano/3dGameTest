@@ -18,6 +18,7 @@ cbuffer Camera : register(b0, space1) {
     float4 projection;
     float4 animal; // x,z,yaw, enabled
     float4 joint; // local pivot x,y,z, swing angle
+    float4 weapon; // swing phase, reserved
 };
 struct VSInput { float3 pos:TEXCOORD0; float3 normal:TEXCOORD1; float3 color:TEXCOORD2; float part:TEXCOORD3; };
 struct VSOutput { float4 pos:SV_Position; float3 normal:TEXCOORD0; float3 color:TEXCOORD1; float alpha:TEXCOORD2; };
@@ -26,6 +27,28 @@ VSOutput VSMain(VSInput i) {
     o.alpha=1;
     float3 worldPos=i.pos;
     float3 normal=i.normal;
+    if(i.part<-2.5){
+        // View-space sword: grip pivot, wind-up, slash, recovery.
+        float t=saturate(weapon.x);
+        float wind=saturate(t/.18);
+        float strike=saturate((t-.18)/.30);
+        float recover=saturate((t-.48)/.52);
+        wind=wind*wind*(3-2*wind);
+        strike=strike*strike*(3-2*strike);
+        recover=recover*recover*(3-2*recover);
+        float swing=.32-.48*wind+1.85*strike-1.37*recover;
+        float tilt=.42+.30*wind-.75*strike+.45*recover;
+        float3 q=(i.pos-float3(0,.105,0))*.72;
+        float3 nn=i.normal;
+        float sx=sin(tilt),cx=cos(tilt),sz=sin(swing),cz=cos(swing);
+        q=float3(q.x,cx*q.y-sx*q.z,sx*q.y+cx*q.z);
+        nn=float3(nn.x,cx*nn.y-sx*nn.z,sx*nn.y+cx*nn.z);
+        q=float3(cz*q.x-sz*q.y,sz*q.x+cz*q.y,q.z);
+        nn=float3(cz*nn.x-sz*nn.y,sz*nn.x+cz*nn.y,nn.z);
+        q+=float3(.54-.22*strike+.22*recover,-.45+.05*wind-.10*strike+.05*recover,1.10);
+        o.pos=float4(q.x*projection.x,q.y*projection.y,q.z*projection.z+projection.w,q.z);
+        o.normal=nn;o.color=i.color;return o;
+    }
     if(i.part<-1.5){o.alpha=.26;}
     else if(i.part<-.5){
         o.pos=float4(i.pos.xy,0,1);o.normal=float3(0,0,0);o.color=i.color;return o;
@@ -231,7 +254,7 @@ public:
         SDL_Log("Static GPU mesh: %u vertices, %u bytes (one upload)",Uint32(mesh.size()),bytes);
         return ok;
     }
-    bool render(V pos,float yaw,float pitch,bool wire,Uint32 groundCount,Uint32 staticCount,Uint32 doorCount,bool open,Uint32 sheepStart,Uint32 sheepCount,const Uint32* legStart,const Uint32* legCount,float sheepX,float sheepYaw,float gait,const std::vector<Vertex>& ui){
+    bool render(V pos,float yaw,float pitch,bool wire,Uint32 groundCount,Uint32 staticCount,Uint32 doorCount,bool open,Uint32 sheepStart,Uint32 sheepCount,const Uint32* legStart,const Uint32* legCount,float sheepX,float sheepYaw,float gait,const std::vector<Vertex>& ui,Uint32 swordStart,Uint32 swordCount,float swingPhase){
         auto* cmd=SDL_AcquireGPUCommandBuffer(device);
         if(!cmd)return false;
         SDL_GPUTexture* back=nullptr;Uint32 w=0,h=0;
@@ -255,9 +278,9 @@ public:
         float sy=std::sin(a),cy=std::cos(a),sp=std::sin(b),cp=std::cos(b);
         constexpr float n=.1f,f=150.f;
         float scale=1/std::tan(60.f*pi/360.f);
-        float camera[28]={pos.x,pos.y,pos.z,0,cy,0,sy,0,
+        float camera[32]={pos.x,pos.y,pos.z,0,cy,0,sy,0,
             -sy*sp,cp,cy*sp,0,sy*cp,sp,-cy*cp,0,
-            scale*float(h)/float(w),scale,f/(f-n),-n*f/(f-n),sheepX,3.5f,sheepYaw,1,0,0,0,gait};
+            scale*float(h)/float(w),scale,f/(f-n),-n*f/(f-n),sheepX,3.5f,sheepYaw,1,0,0,0,gait,swingPhase,0,0,0};
         SDL_GPUColorTargetInfo color{};color.texture=back;
         color.clear_color={.53f,.78f,.95f,1};color.load_op=SDL_GPU_LOADOP_CLEAR;color.store_op=SDL_GPU_STOREOP_STORE;
         SDL_GPUDepthStencilTargetInfo d{};d.texture=depth;d.clear_depth=1;
@@ -279,6 +302,16 @@ public:
         auto distance=[&](const GlassRange& p){V d=sub(p.center,pos);return d.x*d.x+d.y*d.y+d.z*d.z;};
         std::sort(panes.begin(),panes.end(),[&](const GlassRange& a,const GlassRange& b){return distance(a)>distance(b);});
         for(const auto& pane:panes)SDL_DrawGPUPrimitives(pass,pane.count,1,pane.first,0);
+        // Clear depth only, preserving scene color, for a self-occluding view model.
+        if(swordCount){
+            SDL_EndGPURenderPass(pass);
+            color.load_op=SDL_GPU_LOADOP_LOAD;
+            d.load_op=SDL_GPU_LOADOP_CLEAR;
+            pass=SDL_BeginGPURenderPass(cmd,&color,1,&d);
+            SDL_BindGPUGraphicsPipeline(pass,solid);
+            SDL_BindGPUVertexBuffers(pass,0,&binding,1);
+            SDL_DrawGPUPrimitives(pass,swordCount,1,swordStart,0);
+        }
         if(uiBytes){
             SDL_BindGPUGraphicsPipeline(pass,uiPipeline);
             binding.buffer=uiBuffer;SDL_BindGPUVertexBuffers(pass,0,&binding,1);
