@@ -417,6 +417,33 @@ int main(int,char**){
     Uint32 swordCount=Uint32(sceneVertices.size())-swordStart;
     for(Uint32 i=swordStart;i<sceneVertices.size();++i)sceneVertices[i].part=-3;
     if(!swordCount)SDL_Log("Sword model missing: copy assets/models/medieval_sword.glb");
+    Uint32 rifleStart=Uint32(sceneVertices.size());
+    std::string riflePath=std::string(SDL_GetBasePath()?SDL_GetBasePath():"")+"assets/models/modern_rifle_game_prop.glb";
+    if(!loadGLB(riflePath.c_str(),0,0,0,1,false))
+        loadGLB("assets/models/modern_rifle_game_prop.glb",0,0,0,1,false);
+    Uint32 rifleCount=Uint32(sceneVertices.size())-rifleStart;
+    float muzzle=0;
+    for(size_t j=rifleStart;j<sceneVertices.size();++j){
+        auto& v=sceneVertices[j];
+        // Model faces +X; rotate into camera-forward +Z.
+        V p=v.pos,n=v.normal;
+        v.pos={-p.z*.65f,(p.y-.155f)*.65f,p.x*.65f};
+        v.normal={-n.z,n.y,n.x};v.part=-4;
+        muzzle=std::max(muzzle,v.pos.z);
+    }
+    Uint32 flashStart=Uint32(sceneVertices.size());
+    if(rifleCount){
+        // Small stylized emissive star, visible only during the shot effect.
+        V center{0,0,muzzle+.03f};
+        for(int j=0;j<8;++j){
+            float a=j*pi/4,b=(j+.5f)*pi/4;
+            V p{.065f*std::cos(a),.065f*std::sin(a),muzzle+.03f};
+            V q{.022f*std::cos(b),.022f*std::sin(b),muzzle+.03f};
+            V r{.065f*std::cos(a+pi/4),.065f*std::sin(a+pi/4),muzzle+.03f};
+            for(V v:{center,p,q,center,q,r})sceneVertices.push_back({v,{0,0,0},{1,.76f,.24f},-5});
+        }
+    }
+    Uint32 flashCount=Uint32(sceneVertices.size())-flashStart;
     auto* w=SDL_CreateWindow("3dGameTest | SDL_GPU",1280,720,SDL_WINDOW_RESIZABLE|SDL_WINDOW_HIGH_PIXEL_DENSITY);
     if(!w){SDL_Log("%s",SDL_GetError());SDL_Quit();return 1;}
     GpuRenderer renderer;
@@ -430,6 +457,9 @@ int main(int,char**){
     V pos{0,eye,10};float yaw=0,pitch=0,vy=0; bool fly=false, grounded=true;
     bool running=true,locked=true,wire=false;
     Inventory inventory;
+    int rounds=12,reserve=48;
+    float shotEffect=0,reloadTime=0,hitEffect=0;
+    constexpr int gameMagazine=12;
     const float attackDurations[3]={.55f,.45f,.66f};
     int attackType=0,nextAttack=0;
     float swingDuration=attackDurations[0],swingTime=swingDuration;
@@ -474,6 +504,12 @@ int main(int,char**){
         Uint64 now=SDL_GetTicksNS();float dt=std::min(.05f,float(now-last)*1e-9f);last=now;
         float animalDt=std::min(.25f,float(now-lastAnimalTick)*1e-9f);lastAnimalTick=now;
         sheepTime+=animalDt;
+        shotEffect=std::max(0.f,shotEffect-animalDt);
+        hitEffect=std::max(0.f,hitEffect-animalDt);
+        if(reloadTime>0){
+            reloadTime=std::max(0.f,reloadTime-animalDt);
+            if(reloadTime==0){int n=std::min(gameMagazine-rounds,reserve);rounds+=n;reserve-=n;}
+        }
         swingTime=std::min(swingDuration,swingTime+animalDt);
         if(inventory.open||!inventory.swordEquipped()){
             swingTime=swingDuration;queuedAttack=false;nextAttack=0;comboIdle=0;
@@ -506,6 +542,7 @@ int main(int,char**){
                 if(sc>=SDL_SCANCODE_1&&sc<=SDL_SCANCODE_9){inventory.select(int(sc-SDL_SCANCODE_1));continue;}
                 if(inventory.open)continue;
                 if(e.key.scancode==SDL_SCANCODE_ESCAPE){locked=!locked;SDL_SetWindowRelativeMouseMode(w,locked);}
+                if(e.key.scancode==SDL_SCANCODE_T&&inventory.rifleEquipped()&&rounds<gameMagazine&&reserve>0&&reloadTime==0)reloadTime=1.2f;
                 if(e.key.scancode==SDL_SCANCODE_F1)wire=!wire;
                 if(e.key.scancode==SDL_SCANCODE_R){pos={0,eye,10};yaw=0;pitch=0;vy=0;}
                 if(e.key.scancode==SDL_SCANCODE_H){pos={HX,eye,HZ+8};yaw=0;pitch=0;vy=0;}
@@ -515,6 +552,29 @@ int main(int,char**){
                     else if(std::hypot(pos.x-HX,pos.z-(HZ+4.8f))<3&&pos.y<3)doorOpen=!doorOpen;
                 }
                 if(e.key.scancode==SDL_SCANCODE_SPACE && grounded && !fly){vy=5.0f;grounded=false;}
+            }
+            if(e.type==SDL_EVENT_MOUSE_BUTTON_DOWN&&e.button.button==SDL_BUTTON_LEFT&&locked&&!inventory.open&&inventory.rifleEquipped()&&rifleCount&&reloadTime==0&&shotEffect==0&&rounds>0){
+                --rounds;shotEffect=.18f;
+                // Abstract arcade hit detection against the existing fictional zombie.
+                float a=yaw*pi/180.f,b=pitch*pi/180.f;
+                V direction{std::sin(a)*std::cos(b),std::sin(b),-std::cos(a)*std::cos(b)};
+                if(zombieLoaded){
+                    V delta{zombieX-pos.x,1.0f-pos.y,zombieZ-pos.z};
+                    float along=delta.x*direction.x+delta.y*direction.y+delta.z*direction.z;
+                    V offset=sub(delta,times(direction,along));
+                    if(along>0&&along<30&&offset.x*offset.x+offset.y*offset.y+offset.z*offset.z<.65f*.65f){
+                        bool clear=true;
+                        for(float t=.2f;t<along-.7f&&clear;t+=.2f){
+                            V p=plus(pos,times(direction,t));
+                            for(size_t j=0;j<house.size();++j){
+                                if(j==zombieCollider)continue;
+                                const auto& box=house[j];
+                                if(box.solid&&p.x>box.x&&p.x<box.x+box.w&&p.y>box.y&&p.y<box.y+box.h&&p.z>box.z&&p.z<box.z+box.d){clear=false;break;}
+                            }
+                        }
+                        if(clear)hitEffect=.25f;
+                    }
+                }
             }
             if(e.type==SDL_EVENT_MOUSE_BUTTON_DOWN&&e.button.button==SDL_BUTTON_LEFT&&locked&&!inventory.open&&inventory.swordEquipped()&&swordCount){
                 if(swingTime>=swingDuration)startAttack();
@@ -585,9 +645,10 @@ int main(int,char**){
         }
         int uiW=0,uiH=0;SDL_GetWindowSize(w,&uiW,&uiH);
         if(inventory.open){float mx=0,my=0;SDL_GetMouseState(&mx,&my);inventory.pointer(mx,my,uiW,uiH);}
-        const auto& uiMesh=inventory.draw(uiW,uiH);
+        const auto& uiMesh=inventory.draw(uiW,uiH,rounds,reserve,reloadTime>0,hitEffect>0);
+        bool showRifle=!inventory.open&&inventory.rifleEquipped()&&rifleCount>0;
         bool showSword=!inventory.open&&inventory.swordEquipped()&&swordCount>0;
-        if(!renderer.render(pos,yaw,pitch,wire,terrainCount,staticCount,doorCount,doorOpen,sheepStart,sheepCount,legStart,legCount,actualX,actualYaw,gait,uiMesh,swordStart,showSword?swordCount:0,swingTime/swingDuration,attackType,zombieX,zombieZ,zombieYaw,std::sin(zombiePhase)*zombieGait)){
+        if(!renderer.render(pos,yaw,pitch,wire,terrainCount,staticCount,doorCount,doorOpen,sheepStart,sheepCount,legStart,legCount,actualX,actualYaw,gait,uiMesh,swordStart,showSword?swordCount:0,swingTime/swingDuration,attackType,zombieX,zombieZ,zombieYaw,std::sin(zombiePhase)*zombieGait,rifleStart,showRifle?rifleCount:0,flashStart,showRifle&&shotEffect>.12f?flashCount:0,shotEffect/.18f,reloadTime>0?std::sin(pi*reloadTime/1.2f):0.f)){
             SDL_Log("SDL_GPU rendering failed: %s",SDL_GetError());running=false;
         }
     }
