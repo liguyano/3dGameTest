@@ -295,6 +295,7 @@ int main(int,char**){
     doorOpen=false;boxDraw(doorBlock());
     Uint32 doorCount=Uint32(sceneVertices.size())-staticCount;
     doorOpen=true;boxDraw(doorBlock());doorOpen=false;
+    bakeGlass();
     auto* w=SDL_CreateWindow("3dGameTest | SDL_GPU",1280,720,SDL_WINDOW_RESIZABLE|SDL_WINDOW_HIGH_PIXEL_DENSITY);
     if(!w){SDL_Log("%s",SDL_GetError());SDL_Quit();return 1;}
     GpuRenderer renderer;
@@ -341,7 +342,7 @@ int main(int,char**){
             if(e.type==SDL_EVENT_QUIT)running=false;
             if(e.type==SDL_EVENT_KEY_DOWN&&!e.key.repeat){
                 auto sc=e.key.scancode;
-                if(sc==SDL_SCANCODE_I||sc==SDL_SCANCODE_TAB||(inventory.open&&sc==SDL_SCANCODE_ESCAPE)){toggleInventory();continue;}
+                if(sc==SDL_SCANCODE_B||(inventory.open&&sc==SDL_SCANCODE_ESCAPE)){toggleInventory();continue;}
                 if(sc>=SDL_SCANCODE_1&&sc<=SDL_SCANCODE_9){inventory.select(int(sc-SDL_SCANCODE_1));continue;}
                 if(inventory.open)continue;
                 if(e.key.scancode==SDL_SCANCODE_ESCAPE){locked=!locked;SDL_SetWindowRelativeMouseMode(w,locked);}
