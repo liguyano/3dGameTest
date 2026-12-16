@@ -78,7 +78,7 @@ bool buildPictureImageMesh(const char* path,float centerX,float bottomY,float ce
         for(int col=0;col<gridW;++col){
             const int sx=std::min(image->w-1,(col*image->w)/gridW);
             Uint32 pixel=0;std::memcpy(&pixel,pixels+size_t(sx)*4,sizeof(pixel));
-            Uint8 r=0,g=0,b=0,a=0;SDL_GetRGBA(pixel,formatDetails,image->palette,&r,&g,&b,&a);
+            Uint8 r=0,g=0,b=0,a=0;SDL_GetRGBA(pixel,formatDetails,nullptr,&r,&g,&b,&a);
             if(a<8)continue;
             const float alpha=float(a)/255.f;
             // Composite transparent pixels against the warm canvas color.
