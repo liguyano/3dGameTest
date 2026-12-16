@@ -6,6 +6,8 @@ constexpr float HX=10, HZ=-7;
 struct GlassRange { Uint32 first,count; V center; };
 std::vector<GlassRange> glassRanges;
 bool doorOpen=false;
+float doorAngle=0;
+constexpr float doorX=HX-.95f,doorY=.12f,doorZ=HZ+4.80f;
 void add(float x,float y,float z,float w,float h,float d,float r,float g,float b,bool solid=true){
     house.push_back({HX+x,y,HZ+z,w,h,d,r,g,b,solid});
 }
@@ -17,7 +19,18 @@ void boxDraw(const Block& b){
     meshTranslate(b.x+b.w/2,b.y,b.z+b.d/2);
     meshScale(b.w/2,b.h/2,b.d/2);cube();meshPop();
 }
-Block doorBlock(){return {HX+(doorOpen?-.95f:-.95f),.12f,HZ+(doorOpen?2.15f:4.72f),doorOpen?.12f:1.9f,2.35f,doorOpen?2.57f:.16f,.46f,.24f,.10f,true};}
+Block doorBlock(){
+    float c=std::cos(doorAngle),s=std::sin(doorAngle);
+    float x=doorX+1.9f*c,z=doorZ-1.9f*s;
+    return {std::min(doorX,x)-.08f,doorY,std::min(doorZ,z)-.08f,std::abs(x-doorX)+.16f,2.35f,std::abs(z-doorZ)+.16f,.46f,.24f,.10f,true};
+}
+bool doorHits(float x,float feet,float z,float angle){
+    if(feet>=doorY+2.35f||feet+1.75f<=doorY)return false;
+    float dx=x-doorX,dz=z-doorZ,c=std::cos(angle),s=std::sin(angle);
+    float u=c*dx-s*dz,v=s*dx+c*dz;
+    float du=u-std::clamp(u,0.f,1.9f),dv=v-std::clamp(v,-.08f,.08f);
+    return du*du+dv*dv<.26f*.26f;
+}
 // Window wall segment: actual opening, solid glass collision, timber frame.
 void windowPanel(float x,float y,float z,float span,float height,bool side){
     float inset=(span-1.8f)*.5f, sill=.90f, wh=1.28f;
@@ -132,7 +145,7 @@ bool overlap(const Block& b,float x,float z){
 bool blocked(float x,float feet,float z){
     auto hit=[&](const Block& b){return b.solid&&overlap(b,x,z)&&feet+body>b.y+.001f&&feet<b.y+b.h-.001f;};
     for(const auto& b:house)if(hit(b))return true;
-    return hit(doorBlock());
+    return doorHits(x,feet,z,doorAngle);
 }
 float support(float x,float z,float limit){
     float y=0;
