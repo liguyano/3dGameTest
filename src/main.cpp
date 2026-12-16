@@ -285,7 +285,7 @@ int main(int,char**){
         meshPop();
     }
     // Replace the three original upstairs bed blocks only when the model loads.
-    auto loadFurniture=[&](const char* file,float x,float y,float z,float yaw){
+    auto loadFurniture=[&](const char* file,float x,float y,float z,float yaw,bool collision=true){
         std::string relative=std::string("assets/models/")+file;
         std::string full=std::string(SDL_GetBasePath()?SDL_GetBasePath():"")+relative;
         size_t first=sceneVertices.size();
@@ -307,13 +307,16 @@ int main(int,char**){
             mn={std::min(mn.x,p.x),std::min(mn.y,p.y),std::min(mn.z,p.z)};
             mx={std::max(mx.x,p.x),std::max(mx.y,p.y),std::max(mx.z,p.z)};
         }
-        house.push_back({mn.x,mn.y,mn.z,mx.x-mn.x,mx.y-mn.y,mx.z-mn.z,0,0,0,true});
+        if(collision)house.push_back({mn.x,mn.y,mn.z,mx.x-mn.x,mx.y-mn.y,mx.z-mn.z,0,0,0,true});
         return true;
     };
     // Import furniture first; omit old procedural furniture when its GLB is available.
     // Furniture import adds only one collision block per model; do not draw those as boxes.
     size_t originalHouseSize=house.size();
     bool bedLoaded=loadFurniture("medieval_bed.glb",HX-3.3f,3.12f,HZ-3.15f,pi);
+    // Decorative Doraemon plush toy on the foot of the upstairs bed; no collision.
+    bool dollLoaded=loadFurniture("doraemon_doll.glb",HX-3.3f,3.82f,HZ-2.55f,0.0f,false);
+    if(!dollLoaded)SDL_Log("Optional doraemon_doll.glb not found in assets/models");
     bool tvLoaded=loadFurniture("television.glb",HX+2.4f,.82f,HZ-4.16f,0);
     // Dining set: long axis along X, two stools on either long side.
     bool tableLoaded=loadFurniture("medieval_table.glb",HX-2.85f,.12f,HZ-.65f,0);
