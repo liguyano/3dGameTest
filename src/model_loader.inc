@@ -4,7 +4,7 @@
 #include <string>
 #include <limits>
 
-bool loadGLB(const char* path,float x,float y,float z,float scale,bool collision=true,bool zombieParts=false){
+bool loadGLB(const char* path,float x,float y,float z,float scale,bool collision=true,bool zombieParts=false,bool mikuParts=false){
     cgltf_options opt{};cgltf_data* data=nullptr;
     if(cgltf_parse_file(&opt,path,&data)!=cgltf_result_success){
         SDL_Log("Cannot open model: %s",path);return false;
@@ -24,6 +24,15 @@ bool loadGLB(const char* path,float x,float y,float z,float scale,bool collision
                 if(n=="right_thigh"||n=="right_shin"||n=="right_boot")part=12;
                 if(n=="left_upper_arm"||n=="left_forearm"||n=="left_hand")part=13;
                 if(n=="right_upper_arm"||n=="right_forearm"||n=="right_hand")part=14;
+            }else if(mikuParts){
+                std::string n=node->name?node->name:"";
+                part=21; // body and head follow the root transform
+                if(n=="L_twin_tail"||n=="L_tail_highlight")part=22;
+                else if(n=="R_twin_tail"||n=="R_tail_highlight")part=23;
+                else if(n=="L_upper_arm"||n=="L_forearm"||n=="L_hand"||n=="L_sleeve"||n=="L_sleeve_cuff"||n=="L_sleeve_panel"||n=="L_sleeve_mark"||n=="L_wrist_cuff")part=24;
+                else if(n=="R_upper_arm"||n=="R_forearm"||n=="R_hand"||n=="R_sleeve"||n=="R_sleeve_cuff"||n=="R_sleeve_panel"||n=="R_sleeve_mark"||n=="R_wrist_cuff")part=25;
+                else if(n=="L_leg"||n=="L_stocking"||n=="L_stocking_band"||n=="L_knee"||n=="L_boot_shaft"||n=="L_boot_toe"||n=="L_boot_sole"||n=="L_boot_cuff")part=26;
+                else if(n=="R_leg"||n=="R_stocking"||n=="R_stocking_band"||n=="R_knee"||n=="R_boot_shaft"||n=="R_boot_toe"||n=="R_boot_sole"||n=="R_boot_cuff")part=27;
             }
             float m[16];cgltf_node_transform_world(node,m);
             for(size_t k=0;k<node->mesh->primitives_count;++k){
