@@ -260,7 +260,7 @@ public:
         if(!SDL_ClaimWindowForGPUDevice(device,w))return false;
         claimed=true;
         SDL_Log("SDL_GPU backend: %s",SDL_GetGPUDeviceDriver(device));
-        SDL_SetWindowTitle(w,"3dGameTest | SDL_GPU / D3D12 | B inventory / H house / E door / F2 fly");
+        SDL_SetWindowTitle(w,"3dGameTest | SDL_GPU / D3D12 | B inventory / H house / E interact / F2 fly");
         if(!SDL_GPUTextureSupportsFormat(device,depthFormat,SDL_GPU_TEXTURETYPE_2D,SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET))
             depthFormat=SDL_GPU_TEXTUREFORMAT_D16_UNORM;
         auto* dll=SDL_LoadObject("d3dcompiler_47.dll");
