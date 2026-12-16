@@ -18,7 +18,7 @@ cbuffer Camera : register(b0, space1) {
     float4 projection;
     float4 animal; // x,z,yaw, enabled
     float4 joint; // local pivot x,y,z, swing angle
-    float4 weapon; // swing phase, reserved
+    float4 weapon; // attack phase, attack type, reserved
 };
 struct VSInput { float3 pos:TEXCOORD0; float3 normal:TEXCOORD1; float3 color:TEXCOORD2; float part:TEXCOORD3; };
 struct VSOutput { float4 pos:SV_Position; float3 normal:TEXCOORD0; float3 color:TEXCOORD1; float alpha:TEXCOORD2; };
@@ -28,24 +28,46 @@ VSOutput VSMain(VSInput i) {
     float3 worldPos=i.pos;
     float3 normal=i.normal;
     if(i.part<-2.5){
-        // View-space sword: grip pivot, wind-up, slash, recovery.
+        // Camera-space view model. Each attack returns exactly to the same idle pose.
         float t=saturate(weapon.x);
-        float wind=saturate(t/.18);
-        float strike=saturate((t-.18)/.30);
-        float recover=saturate((t-.48)/.52);
-        wind=wind*wind*(3-2*wind);
-        strike=strike*strike*(3-2*strike);
-        recover=recover*recover*(3-2*recover);
-        float swing=.32-.48*wind+1.85*strike-1.37*recover;
-        float tilt=.42+.30*wind-.75*strike+.45*recover;
+        float mode=weapon.y;
+        float wind=smoothstep(0,.22,t);
+        float hit=smoothstep(.22,.52,t);
+        float back=smoothstep(.52,1,t);
+        float prepare=wind-hit;
+        float impact=hit-back;
+        float3 grip=float3(.48,-.43,1.05);
+        float pitch=.30,roll=.48,yaw=-.16;
+        if(mode<.5){
+            // Horizontal sweep: raise blade sideways, rotate it around the vertical axis.
+            pitch+=.40*prepare+1.03*impact;
+            roll+=-1.15*prepare+.85*impact;
+            yaw+=1.05*prepare-1.45*impact;
+            grip+=float3(.20,-.02,-.08)*prepare+float3(-.64,.08,.22)*impact;
+        }else if(mode<1.5){
+            // Thrust: align blade with camera forward, pull back and extend.
+            pitch+=1.10*(prepare+impact);
+            roll-=.48*(prepare+impact);
+            yaw+=.16*(prepare+impact);
+            grip+=float3(-.12,.06,-.30)*prepare+float3(-.26,.10,.62)*impact;
+        }else{
+            // Overhead chop: lift the grip, then swing down in the vertical plane.
+            pitch-=.85*prepare;
+            pitch+=1.72*impact;
+            roll-=.36*(prepare+impact);
+            yaw+=.16*(prepare+impact);
+            grip+=float3(-.12,.64,.05)*prepare+float3(-.22,-.13,.23)*impact;
+        }
         float3 q=(i.pos-float3(0,.105,0))*.72;
         float3 nn=i.normal;
-        float sx=sin(tilt),cx=cos(tilt),sz=sin(swing),cz=cos(swing);
-        q=float3(q.x,cx*q.y-sx*q.z,sx*q.y+cx*q.z);
-        nn=float3(nn.x,cx*nn.y-sx*nn.z,sx*nn.y+cx*nn.z);
+        float sx=sin(pitch),cx=cos(pitch),sy=sin(yaw),cy=cos(yaw),sz=sin(roll),cz=cos(roll);
         q=float3(cz*q.x-sz*q.y,sz*q.x+cz*q.y,q.z);
         nn=float3(cz*nn.x-sz*nn.y,sz*nn.x+cz*nn.y,nn.z);
-        q+=float3(.54-.22*strike+.22*recover,-.45+.05*wind-.10*strike+.05*recover,1.10);
+        q=float3(q.x,cx*q.y-sx*q.z,sx*q.y+cx*q.z);
+        nn=float3(nn.x,cx*nn.y-sx*nn.z,sx*nn.y+cx*nn.z);
+        q=float3(cy*q.x+sy*q.z,q.y,-sy*q.x+cy*q.z);
+        nn=float3(cy*nn.x+sy*nn.z,nn.y,-sy*nn.x+cy*nn.z);
+        q+=grip;
         o.pos=float4(q.x*projection.x,q.y*projection.y,q.z*projection.z+projection.w,q.z);
         o.normal=nn;o.color=i.color;return o;
     }
@@ -254,7 +276,7 @@ public:
         SDL_Log("Static GPU mesh: %u vertices, %u bytes (one upload)",Uint32(mesh.size()),bytes);
         return ok;
     }
-    bool render(V pos,float yaw,float pitch,bool wire,Uint32 groundCount,Uint32 staticCount,Uint32 doorCount,bool open,Uint32 sheepStart,Uint32 sheepCount,const Uint32* legStart,const Uint32* legCount,float sheepX,float sheepYaw,float gait,const std::vector<Vertex>& ui,Uint32 swordStart,Uint32 swordCount,float swingPhase){
+    bool render(V pos,float yaw,float pitch,bool wire,Uint32 groundCount,Uint32 staticCount,Uint32 doorCount,bool open,Uint32 sheepStart,Uint32 sheepCount,const Uint32* legStart,const Uint32* legCount,float sheepX,float sheepYaw,float gait,const std::vector<Vertex>& ui,Uint32 swordStart,Uint32 swordCount,float swingPhase,int attackType){
         auto* cmd=SDL_AcquireGPUCommandBuffer(device);
         if(!cmd)return false;
         SDL_GPUTexture* back=nullptr;Uint32 w=0,h=0;
@@ -280,7 +302,7 @@ public:
         float scale=1/std::tan(60.f*pi/360.f);
         float camera[32]={pos.x,pos.y,pos.z,0,cy,0,sy,0,
             -sy*sp,cp,cy*sp,0,sy*cp,sp,-cy*cp,0,
-            scale*float(h)/float(w),scale,f/(f-n),-n*f/(f-n),sheepX,3.5f,sheepYaw,1,0,0,0,gait,swingPhase,0,0,0};
+            scale*float(h)/float(w),scale,f/(f-n),-n*f/(f-n),sheepX,3.5f,sheepYaw,1,0,0,0,gait,swingPhase,float(attackType),0,0};
         SDL_GPUColorTargetInfo color{};color.texture=back;
         color.clear_color={.53f,.78f,.95f,1};color.load_op=SDL_GPU_LOADOP_CLEAR;color.store_op=SDL_GPU_STOREOP_STORE;
         SDL_GPUDepthStencilTargetInfo d{};d.texture=depth;d.clear_depth=1;
