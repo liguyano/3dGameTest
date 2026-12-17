@@ -117,6 +117,48 @@ void buildHouse(){
     for(int i=0;i<15;++i)wood(2.9f,.12f,3.5f-(i+1)*.4f,1.7f,(i+1)*.2f,.4f);
     // Upper landing and guard rail.
     wood(2.65f,3.12f,-2.5f,.12f,.85f,5.5f);
+
+    // A separate Japanese tatami room in the front-left part of the second floor.
+    // The opening faces the existing upstairs bedroom/landing, so it remains accessible.
+    plaster(-4.62f,3.12f,.02f,4.00f,2.80f,.18f);       // Rear partition, with doorway left open.
+    plaster(.52f,3.12f,.10f,.18f,2.80f,4.55f);         // Right-hand room divider.
+    wood(-.70f,3.12f,-.06f,.14f,2.80f,.24f,false);     // Door frame.
+    wood(.45f,3.12f,-.06f,.14f,2.80f,.24f,false);
+    wood(-.70f,5.76f,-.06f,1.29f,.16f,.24f,false);     // Door lintel.
+
+    // Two shoji panels are parked to one side, leaving a clear walk-through entrance.
+    for(float sx:{-1.72f,-1.18f}){
+        add(sx,3.18f,-.105f,.50f,2.52f,.045f,.91f,.88f,.77f,false);
+        wood(sx,3.18f,-.15f,.055f,2.52f,.08f,false);
+        wood(sx+.445f,3.18f,-.15f,.055f,2.52f,.08f,false);
+        wood(sx,3.18f,-.15f,.50f,.07f,.08f,false);
+        wood(sx,5.63f,-.15f,.50f,.07f,.08f,false);
+        for(int rail=1;rail<=2;++rail)
+            wood(sx+.08f+rail*.11f,3.25f,-.15f,.035f,2.38f,.08f,false);
+        for(int rail=1;rail<=2;++rail)
+            wood(sx,3.25f+rail*.76f,-.15f,.50f,.035f,.08f,false);
+    }
+
+    // Twelve woven tatami mats: three columns by four rows, with dark-green edging.
+    for(int col=0;col<3;++col){
+        for(int row=0;row<4;++row){
+            float tx=-4.55f+col*1.73f;
+            float tz=.48f+row*.92f;
+            add(tx,3.12f,tz,1.67f,.055f,.86f,.20f,.30f,.19f,false);
+            add(tx+.055f,3.135f,tz+.055f,1.56f,.055f,.75f,.78f,.73f,.55f,false);
+            // Fine woven edge detail.
+            add(tx+.075f,3.143f,tz+.075f,1.52f,.012f,.018f,.67f,.62f,.46f,false);
+        }
+    }
+
+    // Low chabudai table and two floor cushions complete the room.
+    wood(-2.72f,3.12f,1.92f,.09f,.28f,.09f);
+    wood(-1.55f,3.12f,1.92f,.09f,.28f,.09f);
+    wood(-2.72f,3.12f,2.55f,.09f,.28f,.09f);
+    wood(-1.55f,3.12f,2.55f,.09f,.28f,.09f);
+    wood(-2.78f,3.40f,1.86f,1.55f,.10f,.82f);
+    add(-3.72f,3.12f,2.05f,.56f,.08f,.56f,.22f,.29f,.43f,false);
+    add(-1.10f,3.12f,2.05f,.56f,.08f,.56f,.55f,.20f,.17f,false);
     // Dining table and chairs.
     wood(-3.7f,.12f,-1.3f,1.7f,.75f,1.25f);
     wood(-4.1f,.12f,-1.05f,.35f,.48f,.55f);
