@@ -31,8 +31,8 @@ bool doorHits(float x,float feet,float z,float angle){
     float du=u-std::clamp(u,0.f,1.9f),dv=v-std::clamp(v,-.08f,.08f);
     return du*du+dv*dv<.26f*.26f;
 }
-// Window wall segment: actual opening, solid glass collision, timber frame.
-void windowPanel(float x,float y,float z,float span,float height,bool side){
+// Window wall segment with optional washi infill; filled=false leaves a real opening.
+void windowPanel(float x,float y,float z,float span,float height,bool side,bool filled=true){
     float inset=(span-1.8f)*.5f, sill=.90f, wh=1.28f;
     auto wall=[&](float u,float v,float w,float h){
         if(side)plaster(x,y+v,z+u,.22f,h,w);
@@ -44,9 +44,11 @@ void windowPanel(float x,float y,float z,float span,float height,bool side){
     };
     wall(0,0,span,sill);wall(0,sill+wh,span,height-sill-wh);
     wall(0,sill,inset,wh);wall(inset+1.8f,sill,inset,wh);
-    // Warm washi-paper panels replace the old blue glass: a shoji-style grid.
-    if(side)add(x+.09f,y+sill,z+inset,.04f,wh,1.8f,.91f,.87f,.74f);
-    else add(x+inset,y+sill,z+.09f,1.8f,wh,.04f,.91f,.87f,.74f);
+    // First-floor shoji retain their warm washi panels. Upper-floor windows can be open.
+    if(filled){
+        if(side)add(x+.09f,y+sill,z+inset,.04f,wh,1.8f,.91f,.87f,.74f,false);
+        else add(x+inset,y+sill,z+.09f,1.8f,wh,.04f,.91f,.87f,.74f,false);
+    }
     frame(inset-.065f,sill-.065f,.13f,wh+.13f);
     frame(inset+1.735f,sill-.065f,.13f,wh+.13f);
     frame(inset-.065f,sill-.065f,1.93f,.13f);
@@ -84,20 +86,20 @@ void buildHouse(){
     // Window apertures on both storeys; the rear ground floor retains the fireplace wall.
     for(float x:{-5.f,4.78f}){
         for(float z:{-5.f,0.f}){
-            windowPanel(x,.12f,z,5,3,true);
-            windowPanel(x,3.12f,z,5,3,true);
+            windowPanel(x,.12f,z,5,3,true,true);  // Ground floor: shoji paper.
+            windowPanel(x,3.12f,z,5,3,true,false); // Upper floor: open lattice.
         }
         for(float z:{-5.f,-.09f,4.82f})wood(x-.04f,.12f,z,.3f,6,.18f,false);
     }
     plaster(-4.78f,.12f,-5,9.56f,3,.22f);
-    windowPanel(-4.78f,3.12f,-5,4.78f,3,false);
-    windowPanel(0,3.12f,-5,4.78f,3,false);
+    windowPanel(-4.78f,3.12f,-5,4.78f,3,false,false);
+    windowPanel(0,3.12f,-5,4.78f,3,false,false);
     // Front entrance and flanking windows.
-    windowPanel(-5,.12f,4.78f,4,3,false);
-    windowPanel(1,.12f,4.78f,4,3,false);
+    windowPanel(-5,.12f,4.78f,4,3,false,true);
+    windowPanel(1,.12f,4.78f,4,3,false,true);
     plaster(-1,2.47f,4.78f,2,.65f,.22f);
-    windowPanel(-5,3.12f,4.78f,5,3,false);
-    windowPanel(0,3.12f,4.78f,5,3,false);
+    windowPanel(-5,3.12f,4.78f,5,3,false,false); // Upper front: open lattice.
+    windowPanel(0,3.12f,4.78f,5,3,false,false);
     for(float x:{-4.8f,-1.08f,.92f,4.6f})wood(x,.12f,4.67f,.22f,6,.38f,false);
     for(float y:{.12f,3.02f,5.92f}){
         wood(-5,y,4.68f,10,.2f,.36f,false);
