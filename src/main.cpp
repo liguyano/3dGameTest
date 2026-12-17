@@ -430,6 +430,16 @@ int main(int,char**){
     }
     // Keep the old pair of stools if any new stool fails to load.
     if(!stoolsLoaded){sceneVertices.resize(stoolMeshStart);house.resize(stoolColliderStart);}
+    // Japanese shrine entrance torii at the end of the approach.
+    const float toriiX=HX,toriiZ=7.0f;
+    bool toriiLoaded=loadFurniture("torii.glb",toriiX,0.0f,toriiZ,0.0f,false);
+    if(toriiLoaded){
+        // Collide with the two pillars only; keep the central passage and lintel clear.
+        house.push_back({toriiX-2.25f-.36f,0.0f,toriiZ-.36f,.72f,5.05f,.72f,0,0,0,true});
+        house.push_back({toriiX+2.25f-.36f,0.0f,toriiZ-.36f,.72f,5.05f,.72f,0,0,0,true});
+    }else{
+        SDL_Log("Torii model missing: expected assets/models/torii.glb (also packed into game.pak)");
+    }
     std::vector<Block> furnitureColliders(house.begin()+originalHouseSize,house.end());
     house.resize(originalHouseSize);
     if(bedLoaded){
