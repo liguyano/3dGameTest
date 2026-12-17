@@ -172,17 +172,30 @@ void buildHouse(){
     wood(1.96f,3.12f,-1.39f,.10f,2.80f,.18f,false);
     wood(1.04f,5.76f,-1.39f,1.02f,.14f,.18f,false);
 
-    // Ceramic floor tiles in the newly reclaimed landing alcove.
+    // Real extension onto the upper stair landing platform (x=2.8..4.7, z=-4.78..-2.5).
+    // This is the previously unused platform behind the top end of the stair run.
     for(int ix=0;ix<4;++ix){
-        for(int iz=0;iz<4;++iz){
-            float tx=.76f+ix*.42f;
-            float tz=-1.28f+iz*.34f;
+        for(int iz=0;iz<5;++iz){
+            float tx=2.86f+ix*.43f;
+            float tz=-4.68f+iz*.42f;
             float tone=((ix+iz)%2==0)?.82f:.76f;
-            add(tx,3.125f,tz,.40f,.025f,.32f,tone,tone*.99f,tone*.95f,false);
+            add(tx,3.125f,tz,.41f,.025f,.40f,tone,tone*.99f,tone*.95f,false);
         }
     }
-    // A small square floor drain near the shower-side edge.
-    add(2.18f,3.151f,-.22f,.16f,.012f,.16f,.30f,.32f,.31f,false);
+    // A wide shoji-style threshold at the stair-landing edge, with a clear 1.2 m opening.
+    plaster(2.80f,3.12f,-2.62f,.30f,2.80f,.14f);
+    plaster(4.30f,3.12f,-2.62f,.34f,2.80f,.14f);
+    wood(3.07f,3.12f,-2.67f,.09f,2.80f,.18f,false);
+    wood(4.27f,3.12f,-2.67f,.09f,2.80f,.18f,false);
+    wood(3.07f,5.76f,-2.67f,1.29f,.14f,.18f,false);
+    // Door panel is parked open against the side, not across the passage.
+    add(2.84f,3.18f,-2.70f,.06f,2.48f,.68f,.91f,.87f,.76f,false);
+    wood(2.80f,3.18f,-2.72f,.08f,2.52f,.06f,false);
+    wood(2.80f,3.18f,-2.08f,.08f,2.52f,.06f,false);
+    wood(2.80f,3.18f,-2.72f,.08f,.06f,.70f,false);
+    wood(2.80f,5.64f,-2.72f,.08f,.06f,.70f,false);
+    // Floor drain for the larger bathing area.
+    add(4.28f,3.151f,-2.98f,.16f,.012f,.16f,.30f,.32f,.31f,false);
 
     // Toilet zone at the entrance; a half partition separates it from the bathing area.
     plaster(.70f,3.12f,1.48f,.58f,2.80f,.14f);
@@ -202,34 +215,35 @@ void buildHouse(){
     add(.92f,3.80f,.36f,.42f,.10f,.44f,.90f,.91f,.87f,false);
     add(1.08f,3.90f,.42f,.07f,.18f,.07f,.55f,.58f,.57f,false);
 
-    // Bathing zone at the rear: a compact deep Japanese ofuro tub.
-    add(1.56f,3.14f,2.65f,.94f,.46f,1.42f,.72f,.75f,.72f,true);
-    add(1.62f,3.58f,2.71f,.82f,.12f,1.30f,.90f,.92f,.88f,false);
-    add(1.67f,3.59f,2.78f,.72f,.045f,1.16f,.30f,.59f,.69f,false);
-    // Raised tub rim.
-    add(1.56f,3.60f,2.65f,.94f,.12f,.10f,.86f,.88f,.84f,false);
-    add(1.56f,3.60f,3.97f,.94f,.12f,.10f,.86f,.88f,.84f,false);
-    add(1.56f,3.60f,2.75f,.10f,.12f,1.22f,.86f,.88f,.84f,false);
-    add(2.40f,3.60f,2.75f,.10f,.12f,1.22f,.86f,.88f,.84f,false);
+    // The actual bathing zone now occupies the reclaimed platform behind the stair top.
+    // A larger Japanese ofuro tub is placed across the back of this 1.9 x 2.2 m alcove.
+    add(3.05f,3.14f,-4.48f,1.38f,.48f,1.58f,.72f,.75f,.72f,true);
+    add(3.12f,3.60f,-4.41f,1.24f,.12f,1.44f,.90f,.92f,.88f,false);
+    add(3.19f,3.61f,-4.34f,1.10f,.045f,1.30f,.30f,.59f,.69f,false);
+    // Raised wooden tub rim.
+    add(3.05f,3.62f,-4.48f,1.38f,.12f,.10f,.86f,.88f,.84f,false);
+    add(3.05f,3.62f,-3.00f,1.38f,.12f,.10f,.86f,.88f,.84f,false);
+    add(3.05f,3.62f,-4.38f,.10f,.12f,1.38f,.86f,.88f,.84f,false);
+    add(4.33f,3.62f,-4.38f,.10f,.12f,1.38f,.86f,.88f,.84f,false);
 
-    // Shower fixture on the side wall, with a hose and shower head.
-    add(2.18f,3.12f,1.80f,.18f,.78f,.18f,.63f,.65f,.64f,true);
-    add(2.02f,3.82f,1.83f,.34f,.09f,.14f,.73f,.75f,.73f,false);
-    add(2.18f,3.91f,1.88f,.08f,.54f,.08f,.58f,.60f,.59f,false);
-    add(1.88f,4.43f,1.84f,.54f,.10f,.30f,.66f,.69f,.68f,false);
+    // Shower station mounted to the outer wall, with a visible shower head and hose.
+    add(4.38f,3.12f,-2.98f,.18f,.82f,.18f,.63f,.65f,.64f,true);
+    add(4.18f,3.84f,-3.02f,.38f,.09f,.14f,.73f,.75f,.73f,false);
+    add(4.40f,3.92f,-2.98f,.08f,.54f,.08f,.58f,.60f,.59f,false);
+    add(4.06f,4.45f,-3.04f,.54f,.10f,.30f,.66f,.69f,.68f,false);
 
-    // Washing stool and small counter in front of the tub.
-    add(.96f,3.12f,2.05f,.42f,.24f,.38f,.48f,.31f,.19f,true);
-    add(.91f,3.38f,2.00f,.52f,.08f,.48f,.55f,.38f,.25f,false);
-    add(.88f,3.12f,2.62f,.52f,.58f,.40f,.49f,.34f,.22f,true);
-    add(.84f,3.72f,2.56f,.60f,.10f,.50f,.90f,.91f,.87f,false);
+    // Bath stool and low washing counter in the newly opened area.
+    add(3.02f,3.12f,-2.98f,.46f,.24f,.42f,.48f,.31f,.19f,true);
+    add(2.97f,3.38f,-3.03f,.56f,.08f,.52f,.55f,.38f,.25f,false);
+    add(3.62f,3.12f,-2.98f,.52f,.58f,.42f,.49f,.34f,.22f,true);
+    add(3.58f,3.72f,-3.03f,.60f,.10f,.50f,.90f,.91f,.87f,false);
 
-    // Small frosted privacy window on the rear wall.
-    add(1.18f,4.12f,4.29f,.92f,.78f,.035f,.73f,.82f,.80f,false);
-    wood(1.14f,4.08f,4.26f,1.00f,.08f,.08f,false);
-    wood(1.14f,4.90f,4.26f,1.00f,.08f,.08f,false);
-    wood(1.14f,4.08f,4.26f,.08f,.90f,.08f,false);
-    wood(2.06f,4.08f,4.26f,.08f,.90f,.08f,false);
+    // Frosted privacy panel on the rear side, with timber trim.
+    add(3.16f,4.12f,-4.77f,1.12f,.78f,.035f,.73f,.82f,.80f,false);
+    wood(3.12f,4.08f,-4.79f,1.20f,.08f,.08f,false);
+    wood(3.12f,4.90f,-4.79f,1.20f,.08f,.08f,false);
+    wood(3.12f,4.08f,-4.79f,.08f,.90f,.08f,false);
+    wood(4.24f,4.08f,-4.79f,.08f,.90f,.08f,false);
 
     // Dining table and chairs.
     wood(-3.7f,.12f,-1.3f,1.7f,.75f,1.25f);
