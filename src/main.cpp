@@ -354,6 +354,7 @@ void makeCow(float x,float z){
     house.push_back({x-.78f,0,z-1.45f,1.56f,2.45f,3.55f,0,0,0,true});
 }
 
+#include "resource_pack.inc"
 #include "model_loader.inc"
 #include "nameplate.inc"
 #include "picture_image.inc"
@@ -361,6 +362,9 @@ void makeCow(float x,float z){
 #include "inventory.inc"
 int main(int,char**){
     if(!SDL_Init(SDL_INIT_VIDEO)){SDL_Log("%s",SDL_GetError());return 1;}
+    const char* executableBase=SDL_GetBasePath();
+    const std::string packPath=std::string(executableBase?executableBase:"")+"game.pak";
+    gameResources.open(packPath);
     buildHouse();
     ground();drawStoneRoad();
     Uint32 terrainCount=Uint32(sceneVertices.size());

@@ -15,3 +15,18 @@ cmake --build build -j 8
 The console logs the SDL_GPU backend and uploaded vertex count. Controls: WASD, mouse, Space jump, Shift sprint, H house, E door, F1 wireframe (if supported), F2 fly (Space/Ctrl up/down), R reload, Escape mouse capture. Close the window to quit.
 
 This is an experimental Windows renderer; no textures, shadow maps or performance benchmark yet.
+
+
+## Asset pack (game.pak)
+
+Every file under the local \`assets/\` directory is packed automatically after the game target builds. The generated archive is written beside \`3dGameTest.exe\` as \`game.pak\`; model loading checks this archive first and falls back to loose files when the archive or an entry is unavailable.
+
+The archive is an uncompressed, indexed container. This keeps startup and random-access reads simple while allowing GLB files to be parsed directly from memory. Current GLB assets should be self-contained binary GLB files (embedded BIN chunk); external \`.bin\` sidecars are not resolved from the archive yet.
+
+For a compact distribution folder, include \`3dGameTest.exe\`, \`game.pak\`, and the required runtime DLLs. The source \`assets/\` directory does not need to be shipped separately. To also copy loose files beside the executable during development, configure with:
+
+\`\`\`powershell
+cmake -S . -B build -G "MinGW Makefiles" -DGAME_COPY_LOOSE_ASSETS=ON
+\`\`\`
+
+The picture-frame file picker intentionally continues to load the image file selected by the player from its original path; it is not forced into the built-in asset archive.

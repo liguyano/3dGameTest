@@ -6,11 +6,30 @@
 
 bool loadGLB(const char* path,float x,float y,float z,float scale,bool collision=true,bool zombieParts=false){
     cgltf_options opt{};cgltf_data* data=nullptr;
-    if(cgltf_parse_file(&opt,path,&data)!=cgltf_result_success){
-        SDL_Log("Cannot open model: %s",path);return false;
+    const unsigned char* packedBytes=nullptr;
+    size_t packedSize=0;
+    if(gameResources.get(path,packedBytes,packedSize)){
+        const cgltf_result parsed=cgltf_parse(&opt,packedBytes,static_cast<cgltf_size>(packedSize),&data);
+        if(parsed==cgltf_result_success){
+            // GLB binary chunks are embedded in the archive entry. External .bin
+            // sidecars are not needed by the project's current self-contained GLB assets.
+            if(cgltf_load_buffers(&opt,data,nullptr)!=cgltf_result_success){
+                SDL_Log("Packed model has an external/unavailable buffer: %s",path);
+                cgltf_free(data);data=nullptr;
+            }
+        }else{
+            SDL_Log("Cannot parse packed model %s (cgltf error %d); trying loose file.",path,int(parsed));
+        }
     }
-    if(cgltf_load_buffers(&opt,data,path)!=cgltf_result_success ||
-       cgltf_validate(data)!=cgltf_result_success){
+    if(!data){
+        if(cgltf_parse_file(&opt,path,&data)!=cgltf_result_success){
+            SDL_Log("Cannot open model in game.pak or as loose file: %s",path);return false;
+        }
+        if(cgltf_load_buffers(&opt,data,path)!=cgltf_result_success){
+            SDL_Log("Invalid model buffers: %s",path);cgltf_free(data);return false;
+        }
+    }
+    if(cgltf_validate(data)!=cgltf_result_success){
         SDL_Log("Invalid model: %s",path);cgltf_free(data);return false;
     }
     size_t start=sceneVertices.size();
