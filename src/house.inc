@@ -142,12 +142,12 @@ void buildHouse(){
     // Twelve woven tatami mats: three columns by four rows, with dark-green edging.
     for(int col=0;col<3;++col){
         for(int row=0;row<4;++row){
-            float tx=-4.55f+col*1.73f;
+            float tx=-4.55f+col*1.68f;
             float tz=.48f+row*.92f;
-            add(tx,3.12f,tz,1.67f,.055f,.86f,.20f,.30f,.19f,false);
-            add(tx+.055f,3.135f,tz+.055f,1.56f,.055f,.75f,.78f,.73f,.55f,false);
+            add(tx,3.12f,tz,1.62f,.055f,.86f,.20f,.30f,.19f,false);
+            add(tx+.055f,3.135f,tz+.055f,1.51f,.055f,.75f,.78f,.73f,.55f,false);
             // Fine woven edge detail.
-            add(tx+.075f,3.143f,tz+.075f,1.52f,.012f,.018f,.67f,.62f,.46f,false);
+            add(tx+.075f,3.143f,tz+.075f,1.47f,.012f,.018f,.67f,.62f,.46f,false);
         }
     }
 
