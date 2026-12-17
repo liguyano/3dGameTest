@@ -131,13 +131,13 @@ void buildHouse(){
     wood(-2.64f,5.76f,.28f,.30f,.16f,1.06f,false);
 
     // Open sliding-door panel for the toilet, parked beside its doorway.
-    add(-2.665f,3.20f,.38f,.045f,2.42f,.78f,.88f,.84f,.72f,false);
-    wood(-2.70f,3.18f,.38f,.08f,2.46f,.055f,false);
-    wood(-2.70f,3.18f,1.10f,.08f,2.46f,.055f,false);
-    wood(-2.70f,3.18f,.38f,.08f,.06f,.78f,false);
-    wood(-2.70f,5.58f,.38f,.08f,.06f,.78f,false);
+    add(-2.665f,3.20f,1.52f,.045f,2.42f,.78f,.88f,.84f,.72f,false);
+    wood(-2.70f,3.18f,1.52f,.08f,2.46f,.055f,false);
+    wood(-2.70f,3.18f,2.24f,.08f,2.46f,.055f,false);
+    wood(-2.70f,3.18f,1.52f,.08f,.06f,.78f,false);
+    wood(-2.70f,5.58f,1.52f,.08f,.06f,.78f,false);
     for(int rail=1;rail<=2;++rail)
-        wood(-2.70f,3.24f+rail*.78f,.40f,.08f,.035f,.74f,false);
+        wood(-2.70f,3.24f+rail*.78f,1.54f,.08f,.035f,.74f,false);
 
     // Moisture-resistant small square floor tiles across both rooms.
     for(int ix=0;ix<9;++ix){
