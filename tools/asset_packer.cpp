@@ -70,15 +70,16 @@ int main(int argc,char** argv) {
     std::sort(files.begin(),files.end(),[](const FileEntry& a,const FileEntry& b){return a.name<b.name;});
     if(files.size()>std::numeric_limits<uint32_t>::max()){std::cerr<<"Too many assets.\n";return 3;}
 
-    uint64_t offset=16;
-    for(auto& f:files){
-        f.offset=offset;
-        offset+=20+uint64_t(f.name.size());
-        if(offset<f.offset){std::cerr<<"Archive index overflow.\n";return 3;}
-    }
+    uint64_t payloadOffset=16;
     for(const auto& f:files){
-        if(std::numeric_limits<uint64_t>::max()-offset<f.size){std::cerr<<"Archive size overflow.\n";return 3;}
-        offset+=f.size;
+        const uint64_t recordSize=20+uint64_t(f.name.size());
+        if(std::numeric_limits<uint64_t>::max()-payloadOffset<recordSize){std::cerr<<"Archive index overflow.\n";return 3;}
+        payloadOffset+=recordSize;
+    }
+    for(auto& f:files){
+        f.offset=payloadOffset;
+        if(std::numeric_limits<uint64_t>::max()-payloadOffset<f.size){std::cerr<<"Archive size overflow.\n";return 3;}
+        payloadOffset+=f.size;
     }
 
     fs::create_directories(output.parent_path().empty()?fs::path("."):output.parent_path(),ec);
