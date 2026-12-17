@@ -435,8 +435,8 @@ int main(int,char**){
     bool toriiLoaded=loadFurniture("torii.glb",toriiX,0.0f,toriiZ,0.0f,false);
     if(toriiLoaded){
         // Collide with the two pillars only; keep the central passage and lintel clear.
-        house.push_back({toriiX-2.25f-.36f,0.0f,toriiZ-.36f,.72f,5.05f,.72f,0,0,0,true});
-        house.push_back({toriiX+2.25f-.36f,0.0f,toriiZ-.36f,.72f,5.05f,.72f,0,0,0,true});
+        house.push_back({toriiX-2.15f-.36f,0.0f,toriiZ-.36f,.72f,5.05f,.72f,0,0,0,true});
+        house.push_back({toriiX+2.15f-.36f,0.0f,toriiZ-.36f,.72f,5.05f,.72f,0,0,0,true});
     }else{
         SDL_Log("Torii model missing: expected assets/models/torii.glb (also packed into game.pak)");
     }
