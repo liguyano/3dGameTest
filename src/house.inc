@@ -172,8 +172,9 @@ void buildHouse(){
     // Toilet zone at the entrance; a half partition separates it from the bathing area.
     plaster(.70f,3.12f,1.48f,.58f,2.80f,.14f);
     plaster(1.92f,3.12f,1.48f,.56f,2.80f,.14f);
-    wood(1.25f,3.12f,1.44f,.70f,2.80f,.12f,false);
-    wood(1.25f,5.76f,1.44f,.70f,.14f,.12f,false);
+    wood(1.22f,3.12f,1.44f,.10f,2.80f,.12f,false);
+    wood(1.88f,3.12f,1.44f,.10f,2.80f,.12f,false);
+    wood(1.22f,5.76f,1.44f,.76f,.14f,.12f,false);
 
     // Compact ceramic toilet with tank, placed along the outer wall.
     add(1.72f,3.14f,.36f,.62f,.28f,.78f,.91f,.92f,.88f,true);
