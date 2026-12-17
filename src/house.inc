@@ -159,15 +159,30 @@ void buildHouse(){
     // Compact toilet-and-bath suite in the narrow space beside the tatami room
     // (between its right partition and the upstairs stair guard rail).
     // Outer right wall and rear wall; the tatami partition forms the suite's left wall.
-    plaster(2.42f,3.12f,.05f,.16f,2.80f,4.42f);
-    plaster(.70f,3.12f,4.35f,1.88f,2.80f,.16f);
+    plaster(2.42f,3.12f,-1.35f,.16f,2.80f,5.82f);
+    plaster(.70f,3.12f,-1.35f,1.88f,2.80f,.16f);
+    // Extend the left and right sides into the small upper-stair landing alcove.
+    // This borrows only the unused platform to the left of the stair top; the stair run stays clear.
+    plaster(.70f,3.12f,-1.35f,.18f,2.80f,1.40f);
 
-    // Front entrance from the landing, leaving a 0.92 m doorway.
-    plaster(.70f,3.12f,-.08f,.38f,2.80f,.16f);
-    plaster(2.00f,3.12f,-.08f,.42f,2.80f,.16f);
-    wood(1.04f,3.12f,-.12f,.10f,2.80f,.18f,false);
-    wood(1.96f,3.12f,-.12f,.10f,2.80f,.18f,false);
-    wood(1.04f,5.76f,-.12f,1.02f,.14f,.18f,false);
+    // Front entrance moved to the new edge of the enlarged suite; keep a wide landing doorway.
+    plaster(.70f,3.12f,-1.35f,.38f,2.80f,.16f);
+    plaster(2.00f,3.12f,-1.35f,.42f,2.80f,.16f);
+    wood(1.04f,3.12f,-1.39f,.10f,2.80f,.18f,false);
+    wood(1.96f,3.12f,-1.39f,.10f,2.80f,.18f,false);
+    wood(1.04f,5.76f,-1.39f,1.02f,.14f,.18f,false);
+
+    // Ceramic floor tiles in the newly reclaimed landing alcove.
+    for(int ix=0;ix<4;++ix){
+        for(int iz=0;iz<4;++iz){
+            float tx=.76f+ix*.42f;
+            float tz=-1.28f+iz*.34f;
+            float tone=((ix+iz)%2==0)?.82f:.76f;
+            add(tx,3.125f,tz,.40f,.025f,.32f,tone,tone*.99f,tone*.95f,false);
+        }
+    }
+    // A small square floor drain near the shower-side edge.
+    add(2.18f,3.151f,-.22f,.16f,.012f,.16f,.30f,.32f,.31f,false);
 
     // Toilet zone at the entrance; a half partition separates it from the bathing area.
     plaster(.70f,3.12f,1.48f,.58f,2.80f,.14f);
