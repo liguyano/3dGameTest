@@ -11,9 +11,9 @@ constexpr float doorX=HX-.95f,doorY=.12f,doorZ=HZ+4.80f;
 void add(float x,float y,float z,float w,float h,float d,float r,float g,float b,bool solid=true){
     house.push_back({HX+x,y,HZ+z,w,h,d,r,g,b,solid});
 }
-void wood(float x,float y,float z,float w,float h,float d,bool solid=true){add(x,y,z,w,h,d,.43f,.25f,.12f,solid);}
-void plaster(float x,float y,float z,float w,float h,float d){add(x,y,z,w,h,d,.86f,.75f,.55f);}
-void stone(float x,float y,float z,float w,float h,float d,bool solid=true){add(x,y,z,w,h,d,.48f,.49f,.46f,solid);}
+void wood(float x,float y,float z,float w,float h,float d,bool solid=true){add(x,y,z,w,h,d,.24f,.13f,.075f,solid);}
+void plaster(float x,float y,float z,float w,float h,float d){add(x,y,z,w,h,d,.91f,.88f,.79f);}
+void stone(float x,float y,float z,float w,float h,float d,bool solid=true){add(x,y,z,w,h,d,.43f,.45f,.44f,solid);}
 void boxDraw(const Block& b){
     meshColor(b.r,b.g,b.b);meshPush();
     meshTranslate(b.x+b.w/2,b.y,b.z+b.d/2);
@@ -44,15 +44,22 @@ void windowPanel(float x,float y,float z,float span,float height,bool side){
     };
     wall(0,0,span,sill);wall(0,sill+wh,span,height-sill-wh);
     wall(0,sill,inset,wh);wall(inset+1.8f,sill,inset,wh);
-    if(side)add(x+.09f,y+sill,z+inset,.04f,wh,1.8f,.62f,.82f,.92f);
-    else add(x+inset,y+sill,z+.09f,1.8f,wh,.04f,.62f,.82f,.92f);
-    house.back().glass=true;
+    // Warm washi-paper panels replace the old blue glass: a shoji-style grid.
+    if(side)add(x+.09f,y+sill,z+inset,.04f,wh,1.8f,.91f,.87f,.74f);
+    else add(x+inset,y+sill,z+.09f,1.8f,wh,.04f,.91f,.87f,.74f);
     frame(inset-.065f,sill-.065f,.13f,wh+.13f);
     frame(inset+1.735f,sill-.065f,.13f,wh+.13f);
     frame(inset-.065f,sill-.065f,1.93f,.13f);
     frame(inset-.065f,sill+wh-.065f,1.93f,.13f);
-    frame(inset+.85f,sill,.10f,wh);
-    frame(inset,sill+wh*.5f-.05f,1.8f,.10f);
+    // Fine kumiko lattice: four vertical divisions and three cross rails.
+    for(int i=1;i<=4;++i){
+        float u=inset+1.8f*float(i)/5.f-.035f;
+        frame(u,sill,.07f,wh);
+    }
+    for(int j=1;j<=3;++j){
+        float v=sill+wh*float(j)/4.f-.035f;
+        frame(inset,v,1.8f,.07f);
+    }
 }
 void bakeGlass(){
     for(const auto& b:house){
@@ -124,18 +131,85 @@ void buildHouse(){
     add(-4.1f,3.42f,-3.7f,1.6f,.23f,2.4f,.65f,.14f,.12f);
     add(-4.05f,3.65f,-3.65f,1.5f,.17f,.6f,.94f,.9f,.78f);
     wood(-1.5f,3.12f,-4.4f,1.5f,.65f,.8f);
-    // Roof panels as sloped geometry, plus gables in drawHouse.
+
+    // Japanese engawa veranda: low timber deck, posts and a simple canopy.
+    add(-3.5f,.015f,5.05f,7.0f,.12f,1.35f,.34f,.23f,.13f,false);
+    for(float x:{-3.15f,-1.65f,.15f,1.95f,3.15f})
+        wood(x,.12f,6.12f,.13f,2.45f,.13f,false);
+    wood(-3.25f,2.48f,5.98f,6.5f,.16f,.42f,false);
+    wood(-3.35f,2.68f,5.92f,6.7f,.12f,.62f,false);
+
+    // Indigo noren curtain above the entrance, split into two hanging panels.
+    add(-1.00f,1.68f,5.025f,.94f,.91f,.065f,.12f,.18f,.29f,false);
+    add(.06f,1.68f,5.025f,.94f,.91f,.065f,.12f,.18f,.29f,false);
+    wood(-1.12f,2.61f,5.00f,2.24f,.10f,.12f,false);
+
+    // A compact stone tōrō lantern beside the front approach.
+    stone(5.72f,.02f,4.45f,.78f,.18f,.78f,false);
+    stone(5.91f,.20f,4.64f,.40f,.72f,.40f,false);
+    add(5.80f,.94f,4.53f,.62f,.48f,.62f,.82f,.69f,.43f,false);
+    stone(5.58f,1.43f,4.31f,1.06f,.16f,1.06f,false);
+    stone(5.68f,1.59f,4.41f,.86f,.17f,.86f,false);
 }
 void drawHouse(){
     for(const auto& b:house)if(!b.glass)boxDraw(b);
     meshPush();meshTranslate(HX,0,HZ);
-    meshColor(.31f,.12f,.08f);
-    
-    quad({-5.4f,6.12f,-5.4f},{-5.4f,6.12f,5.4f},{0,8.7f,5.4f},{0,8.7f,-5.4f});
-    quad({0,8.7f,-5.4f},{0,8.7f,5.4f},{5.4f,6.12f,5.4f},{5.4f,6.12f,-5.4f});
-    meshColor(.68f,.47f,.28f);
-    tri({-5,6.12f,5},{5,6.12f,5},{0,8.7f,5});
-    tri({5,6.12f,-5},{-5,6.12f,-5},{0,8.7f,-5});
+
+    // White plaster gables with exposed dark timber braces.
+    meshColor(.91f,.88f,.79f);
+    tri({-5,6.12f,5.08f},{5,6.12f,5.08f},{0,8.70f,5.08f});
+    tri({5,6.12f,-5.08f},{-5,6.12f,-5.08f},{0,8.70f,-5.08f});
+    meshColor(.22f,.115f,.065f);
+    quad({-5.02f,6.10f,5.12f},{-4.82f,6.10f,5.12f},{.08f,8.72f,5.12f},{-.10f,8.72f,5.12f});
+    quad({4.82f,6.10f,5.12f},{5.02f,6.10f,5.12f},{.10f,8.72f,5.12f},{-.08f,8.72f,5.12f});
+    quad({-4.95f,6.30f,5.13f},{4.95f,6.30f,5.13f},{4.95f,6.45f,5.13f},{-4.95f,6.45f,5.13f});
+    quad({5.02f,6.10f,-5.12f},{4.82f,6.10f,-5.12f},{-.08f,8.72f,-5.12f},{.10f,8.72f,-5.12f});
+    quad({-4.82f,6.10f,-5.12f},{-5.02f,6.10f,-5.12f},{-.10f,8.72f,-5.12f},{.08f,8.72f,-5.12f});
+    quad({4.95f,6.30f,-5.13f},{-4.95f,6.30f,-5.13f},{-4.95f,6.45f,-5.13f},{4.95f,6.45f,-5.13f});
+
+    // Broad charcoal kawara-inspired roof with slightly lifted eave corners.
+    auto roofPoint=[](float side,float u,float z){
+        float edge=std::pow(std::abs(z)/5.72f,4.f);
+        return V{side*(5.68f*(1.f-u)),
+                 6.02f+2.66f*u+.22f*edge*(1.f-u),
+                 z};
+    };
+    meshColor(.17f,.19f,.21f);
+    for(float side:{-1.f,1.f}){
+        quad(roofPoint(side,0,-5.72f),roofPoint(side,1,-5.72f),
+             roofPoint(side,1,5.72f),roofPoint(side,0,5.72f));
+        // Raised horizontal tile courses following the roof slope.
+        for(int row=1;row<12;++row){
+            float u=float(row)/12.f;
+            V a=roofPoint(side,u-.012f,-5.70f),b=roofPoint(side,u+.012f,-5.70f);
+            V d=roofPoint(side,u-.012f,5.70f),e=roofPoint(side,u+.012f,5.70f);
+            a.y+=.025f;b.y+=.025f;d.y+=.025f;e.y+=.025f;
+            meshColor(row%2?.25f:.21f,row%2?.27f:.23f,row%2?.29f:.25f);
+            quad(a,b,e,d);
+        }
+        // Narrow seams divide the courses into individual roof tiles.
+        meshColor(.12f,.14f,.16f);
+        for(int seam=1;seam<17;++seam){
+            float z=-5.70f+11.40f*float(seam)/17.f;
+            V a=roofPoint(side,0,z-.012f),b=roofPoint(side,1,z-.012f);
+            V d=roofPoint(side,1,z+.012f),e=roofPoint(side,0,z+.012f);
+            a.y+=.018f;b.y+=.018f;d.y+=.018f;e.y+=.018f;
+            quad(a,b,d,e);
+        }
+    }
+
+    // Ridge cap and heavy eave fascia, characteristic of a traditional roof.
+    meshColor(.12f,.13f,.15f);
+    quad({-.22f,8.57f,-5.78f},{.22f,8.57f,-5.78f},{.22f,8.84f,5.78f},{-.22f,8.84f,5.78f});
+    quad({-.22f,8.84f,-5.78f},{.22f,8.84f,-5.78f},{.22f,8.57f,5.78f},{-.22f,8.57f,5.78f});
+    meshColor(.24f,.13f,.075f);
+    quad({-5.72f,5.98f,-5.72f},{-5.72f,6.14f,-5.72f},{-5.72f,6.14f,5.72f},{-5.72f,5.98f,5.72f});
+    quad({5.72f,5.98f,5.72f},{5.72f,6.14f,5.72f},{5.72f,6.14f,-5.72f},{5.72f,5.98f,-5.72f});
+
+    // Eave-end caps and a subtle front fascia.
+    meshColor(.20f,.105f,.06f);
+    quad({-5.72f,5.98f,5.60f},{5.72f,5.98f,5.60f},{5.72f,6.14f,5.60f},{-5.72f,6.14f,5.60f});
+    quad({5.72f,5.98f,-5.60f},{-5.72f,5.98f,-5.60f},{-5.72f,6.14f,-5.60f},{5.72f,6.14f,-5.60f});
     meshPop();
 }
 constexpr float radius=.26f, eye=1.65f, body=1.75f;
