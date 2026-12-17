@@ -118,78 +118,102 @@ void buildHouse(){
     // Upper landing and guard rail.
     wood(2.65f,3.12f,-2.5f,.12f,.85f,5.5f);
 
-    // Upstairs left wing: a compact Japanese toilet and separate bath suite.
-    // The outer room is divided into a toilet compartment on the left and a bathing area on the right.
-    plaster(-4.62f,3.12f,.02f,4.00f,2.80f,.18f);       // Rear partition; entrance remains on the right.
-    plaster(.52f,3.12f,.10f,.18f,2.80f,4.55f);         // Right-hand outer divider.
-
-    // Divider between toilet and bath. A doorway is intentionally left near the rear.
-    plaster(-2.58f,3.12f,1.42f,.18f,2.80f,3.18f);
-    plaster(-2.58f,3.12f,.18f,.18f,2.80f,.12f);
-    wood(-2.64f,3.12f,.28f,.30f,2.80f,.14f,false);
-    wood(-2.64f,3.12f,1.34f,.30f,2.80f,.14f,false);
-    wood(-2.64f,5.76f,.28f,.30f,.16f,1.06f,false);
-
-    // Open sliding-door panel for the toilet, parked beside its doorway.
-    add(-2.665f,3.20f,1.52f,.045f,2.42f,.78f,.88f,.84f,.72f,false);
-    wood(-2.70f,3.18f,1.52f,.08f,2.46f,.055f,false);
-    wood(-2.70f,3.18f,2.24f,.08f,2.46f,.055f,false);
-    wood(-2.70f,3.18f,1.52f,.08f,.06f,.78f,false);
-    wood(-2.70f,5.58f,1.52f,.08f,.06f,.78f,false);
-    for(int rail=1;rail<=2;++rail)
-        wood(-2.70f,3.24f+rail*.78f,1.54f,.08f,.035f,.74f,false);
-
-    // Moisture-resistant small square floor tiles across both rooms.
-    for(int ix=0;ix<9;++ix){
-        for(int iz=0;iz<8;++iz){
-            float tx=-4.55f+ix*.55f;
-            float tz=.24f+iz*.54f;
-            float shade=((ix+iz)%2==0)?.68f:.76f;
-            add(tx,3.125f,tz,.51f,.025f,.50f,shade,shade*.99f,shade*.94f,false);
-        }
+    // Main upstairs tatami room: keep the original room intact.
+    plaster(-4.62f,3.12f,.02f,4.00f,2.80f,.18f);       // Rear partition; doorway left open.
+    plaster(.52f,3.12f,.10f,.18f,2.80f,4.55f);         // Divider beside the small side space.
+    wood(-.70f,3.12f,-.06f,.14f,2.80f,.24f,false);     // Tatami-room doorway frame.
+    wood(.45f,3.12f,-.06f,.14f,2.80f,.24f,false);
+    wood(-.70f,5.76f,-.06f,1.29f,.16f,.24f,false);
+    // Shoji panels remain parked beside the opening.
+    for(float sx:{-1.72f,-1.18f}){
+        add(sx,3.18f,-.105f,.50f,2.52f,.045f,.91f,.88f,.77f,false);
+        wood(sx,3.18f,-.15f,.055f,2.52f,.08f,false);
+        wood(sx+.445f,3.18f,-.15f,.055f,2.52f,.08f,false);
+        wood(sx,3.18f,-.15f,.50f,.07f,.08f,false);
+        wood(sx,5.63f,-.15f,.50f,.07f,.08f,false);
+        for(int rail=1;rail<=2;++rail)
+            wood(sx+.08f+rail*.11f,3.25f,-.15f,.035f,2.38f,.08f,false);
+        for(int rail=1;rail<=2;++rail)
+            wood(sx,3.25f+rail*.76f,-.15f,.50f,.035f,.08f,false);
     }
 
-    // Separate Japanese toilet: compact ceramic pan, seat and rear cistern.
-    add(-4.12f,3.14f,2.30f,1.05f,.34f,1.12f,.91f,.91f,.87f,true);
-    add(-4.02f,3.43f,2.43f,.85f,.13f,.83f,.98f,.98f,.94f,false);
-    add(-4.02f,3.55f,3.15f,.85f,.82f,.30f,.91f,.92f,.89f,true);
-    add(-3.91f,4.22f,3.12f,.62f,.08f,.34f,.84f,.87f,.84f,false);
-    add(-4.00f,3.78f,3.48f,.82f,.07f,.035f,.66f,.72f,.68f,false);
+    // Tatami mats restored in the original 3-by-4 arrangement.
+    for(int col=0;col<3;++col){
+        for(int row=0;row<4;++row){
+            float tx=-4.55f+col*1.68f;
+            float tz=.48f+row*.92f;
+            add(tx,3.12f,tz,1.62f,.055f,.86f,.20f,.30f,.19f,false);
+            add(tx+.055f,3.135f,tz+.055f,1.51f,.055f,.75f,.78f,.73f,.55f,false);
+            add(tx+.075f,3.143f,tz+.075f,1.47f,.012f,.018f,.67f,.62f,.46f,false);
+        }
+    }
+    // Low table and floor cushions in the tatami room.
+    wood(-2.72f,3.12f,1.92f,.09f,.28f,.09f);
+    wood(-1.55f,3.12f,1.92f,.09f,.28f,.09f);
+    wood(-2.72f,3.12f,2.55f,.09f,.28f,.09f);
+    wood(-1.55f,3.12f,2.55f,.09f,.28f,.09f);
+    wood(-2.78f,3.40f,1.86f,1.55f,.10f,.82f);
+    add(-3.72f,3.12f,2.05f,.56f,.08f,.56f,.22f,.29f,.43f,false);
+    add(-1.10f,3.12f,2.05f,.56f,.08f,.56f,.55f,.20f,.17f,false);
 
-    // Tiny hand-wash basin inside the toilet compartment.
-    add(-4.55f,3.12f,.55f,.48f,.72f,.48f,.48f,.31f,.20f,true);
-    add(-4.60f,3.84f,.50f,.58f,.12f,.58f,.90f,.91f,.87f,false);
-    add(-4.34f,3.96f,.58f,.08f,.22f,.08f,.55f,.58f,.57f,false);
+    // Compact toilet-and-bath suite in the narrow space beside the tatami room
+    // (between its right partition and the upstairs stair guard rail).
+    // Outer right wall and rear wall; the tatami partition forms the suite's left wall.
+    plaster(2.42f,3.12f,.05f,.16f,2.80f,4.42f);
+    plaster(.70f,3.12f,4.35f,1.88f,2.80f,.16f);
 
-    // Japanese deep soaking tub (ofuro) in the bathing room.
-    add(-2.32f,3.14f,2.12f,2.35f,.48f,1.75f,.78f,.80f,.77f,true);
-    add(-2.22f,3.60f,2.22f,2.15f,.13f,1.55f,.91f,.92f,.88f,false);
-    add(-2.12f,3.61f,2.32f,1.95f,.055f,1.35f,.32f,.62f,.72f,false);
+    // Front entrance from the landing, leaving a 0.92 m doorway.
+    plaster(.70f,3.12f,-.08f,.38f,2.80f,.16f);
+    plaster(2.00f,3.12f,-.08f,.42f,2.80f,.16f);
+    wood(1.04f,3.12f,-.12f,.10f,2.80f,.18f,false);
+    wood(1.96f,3.12f,-.12f,.10f,2.80f,.18f,false);
+    wood(1.04f,5.76f,-.12f,1.02f,.14f,.18f,false);
+
+    // Toilet zone at the entrance; a half partition separates it from the bathing area.
+    plaster(.70f,3.12f,1.48f,.58f,2.80f,.14f);
+    plaster(1.92f,3.12f,1.48f,.56f,2.80f,.14f);
+    wood(1.25f,3.12f,1.44f,.70f,2.80f,.12f,false);
+    wood(1.25f,5.76f,1.44f,.70f,.14f,.12f,false);
+
+    // Compact ceramic toilet with tank, placed along the outer wall.
+    add(1.72f,3.14f,.36f,.62f,.28f,.78f,.91f,.92f,.88f,true);
+    add(1.77f,3.40f,.43f,.52f,.13f,.62f,.98f,.98f,.94f,false);
+    add(1.78f,3.52f,1.03f,.48f,.72f,.22f,.91f,.92f,.89f,true);
+    add(1.84f,4.16f,1.02f,.36f,.08f,.26f,.84f,.87f,.84f,false);
+
+    // Small hand basin near the toilet.
+    add(.94f,3.12f,.40f,.36f,.68f,.38f,.48f,.31f,.20f,true);
+    add(.92f,3.80f,.36f,.42f,.10f,.44f,.90f,.91f,.87f,false);
+    add(1.08f,3.90f,.42f,.07f,.18f,.07f,.55f,.58f,.57f,false);
+
+    // Bathing zone at the rear: a compact deep Japanese ofuro tub.
+    add(1.56f,3.14f,2.65f,.94f,.46f,1.42f,.72f,.75f,.72f,true);
+    add(1.62f,3.58f,2.71f,.82f,.12f,1.30f,.90f,.92f,.88f,false);
+    add(1.67f,3.59f,2.78f,.72f,.045f,1.16f,.30f,.59f,.69f,false);
     // Raised tub rim.
-    add(-2.32f,3.60f,2.12f,2.35f,.13f,.13f,.88f,.89f,.85f,false);
-    add(-2.32f,3.60f,3.74f,2.35f,.13f,.13f,.88f,.89f,.85f,false);
-    add(-2.32f,3.60f,2.25f,.13f,.13f,1.50f,.88f,.89f,.85f,false);
-    add(-.10f,3.60f,2.25f,.13f,.13f,1.50f,.88f,.89f,.85f,false);
+    add(1.56f,3.60f,2.65f,.94f,.12f,.10f,.86f,.88f,.84f,false);
+    add(1.56f,3.60f,3.97f,.94f,.12f,.10f,.86f,.88f,.84f,false);
+    add(1.56f,3.60f,2.75f,.10f,.12f,1.22f,.86f,.88f,.84f,false);
+    add(2.40f,3.60f,2.75f,.10f,.12f,1.22f,.86f,.88f,.84f,false);
 
-    // Shower station along the right wall: mixer, hose and overhead shower head.
-    add(.12f,3.12f,1.02f,.22f,.82f,.22f,.63f,.65f,.64f,true);
-    add(.02f,3.83f,1.05f,.42f,.10f,.18f,.73f,.75f,.73f,false);
-    add(.16f,3.92f,1.10f,.10f,.68f,.10f,.58f,.60f,.59f,false);
-    add(-.08f,4.56f,1.02f,.56f,.12f,.34f,.66f,.69f,.68f,false);
-    add(.12f,3.48f,1.02f,.26f,.08f,.22f,.35f,.39f,.40f,false);
+    // Shower fixture on the side wall, with a hose and shower head.
+    add(2.18f,3.12f,1.80f,.18f,.78f,.18f,.63f,.65f,.64f,true);
+    add(2.02f,3.82f,1.83f,.34f,.09f,.14f,.73f,.75f,.73f,false);
+    add(2.18f,3.91f,1.88f,.08f,.54f,.08f,.58f,.60f,.59f,false);
+    add(1.88f,4.43f,1.84f,.54f,.10f,.30f,.66f,.69f,.68f,false);
 
-    // Low washing counter and wooden bath stool beside the tub.
-    add(-.48f,3.12f,.48f,.68f,.66f,.56f,.49f,.34f,.22f,true);
-    add(-.53f,3.78f,.43f,.78f,.10f,.66f,.90f,.91f,.87f,false);
-    add(-.42f,3.88f,.52f,.14f,.18f,.12f,.55f,.58f,.57f,false);
-    add(-.38f,3.12f,1.28f,.48f,.24f,.42f,.48f,.31f,.19f,true);
+    // Washing stool and small counter in front of the tub.
+    add(.96f,3.12f,2.05f,.42f,.24f,.38f,.48f,.31f,.19f,true);
+    add(.91f,3.38f,2.00f,.52f,.08f,.48f,.55f,.38f,.25f,false);
+    add(.88f,3.12f,2.62f,.52f,.58f,.40f,.49f,.34f,.22f,true);
+    add(.84f,3.72f,2.56f,.60f,.10f,.50f,.90f,.91f,.87f,false);
 
-    // Small frosted privacy window detail and warm timber trim.
-    add(-2.46f,4.02f,4.58f,1.42f,.92f,.035f,.73f,.82f,.80f,false);
-    wood(-2.52f,3.98f,4.54f,1.54f,.10f,.10f,false);
-    wood(-2.52f,4.90f,4.54f,1.54f,.10f,.10f,false);
-    wood(-2.52f,3.98f,4.54f,.10f,1.02f,.10f,false);
-    wood(-1.08f,3.98f,4.54f,.10f,1.02f,.10f,false);
+    // Small frosted privacy window on the rear wall.
+    add(1.18f,4.12f,4.29f,.92f,.78f,.035f,.73f,.82f,.80f,false);
+    wood(1.14f,4.08f,4.26f,1.00f,.08f,.08f,false);
+    wood(1.14f,4.90f,4.26f,1.00f,.08f,.08f,false);
+    wood(1.14f,4.08f,4.26f,.08f,.90f,.08f,false);
+    wood(2.06f,4.08f,4.26f,.08f,.90f,.08f,false);
 
     // Dining table and chairs.
     wood(-3.7f,.12f,-1.3f,1.7f,.75f,1.25f);
