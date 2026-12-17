@@ -160,7 +160,7 @@ void buildHouse(){
     // (between its right partition and the upstairs stair guard rail).
     // Outer right wall and rear wall; the tatami partition forms the suite's left wall.
     plaster(2.42f,3.12f,-1.35f,.16f,2.80f,5.82f);
-    plaster(.70f,3.12f,-1.35f,1.88f,2.80f,.16f);
+    plaster(.70f,3.12f,4.35f,1.88f,2.80f,.16f);
     // Extend the left and right sides into the small upper-stair landing alcove.
     // This borrows only the unused platform to the left of the stair top; the stair run stays clear.
     plaster(.70f,3.12f,-1.35f,.18f,2.80f,1.40f);
