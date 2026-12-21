@@ -911,7 +911,8 @@ int main(int,char**){
     const float pictureX=HX-3.9f,pictureY=4.10f,pictureZ=HZ-4.78f,pictureYaw=0.0f;
     bool pictureFrameLoaded=loadFurniture("medieval_picture_frame.glb",pictureX,pictureY,pictureZ,pictureYaw,false);
     if(!pictureFrameLoaded)SDL_Log("Optional medieval_picture_frame.glb not found in assets/models");
-    bool tvLoaded=loadFurniture("television.glb",HX+2.4f,.82f,HZ-4.16f,0);
+    // Pull the television slightly away from the rear wall so it sits closer to the living area.
+    bool tvLoaded=loadFurniture("television.glb",HX+2.4f,.82f,HZ-3.48f,0);
     // Dining set: long axis along X, two stools on either long side.
     bool tableLoaded=loadFurniture("medieval_table.glb",HX-2.85f,.12f,HZ-.65f,0);
     // Food rests on the actual table top (floor .12 + model height .823).
@@ -955,8 +956,8 @@ int main(int,char**){
         }),house.end());
     }
     if(tvLoaded){
-        wood(1.55f,.12f,-4.55f,1.7f,.70f,.78f);
-        add(1.52f,.76f,-4.58f,1.76f,.06f,.84f,.52f,.31f,.15f);
+        wood(1.55f,.12f,-3.87f,1.7f,.70f,.78f);
+        add(1.52f,.76f,-3.90f,1.76f,.06f,.84f,.52f,.31f,.15f);
     }
     drawHouse();
     buildNameplate();

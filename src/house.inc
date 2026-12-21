@@ -83,7 +83,7 @@ void bakeGlass(){
 void buildHouse(){
     // Local bounds x=-5..5, z=-5..5. Entrance faces +z.
     wood(-5,0,-5,10,.12f,10);
-    // Window apertures on both storeys; the rear ground floor retains the fireplace wall.
+    // Window apertures on both storeys; the rear ground-floor wall is now clear.
     for(float x:{-5.f,4.78f}){
         for(float z:{-5.f,0.f}){
             windowPanel(x,.12f,z,5,3,true,true);  // Ground floor: shoji paper.
@@ -273,13 +273,7 @@ void buildHouse(){
     wood(-3.7f,.12f,-1.3f,1.7f,.75f,1.25f);
     wood(-4.1f,.12f,-1.05f,.35f,.48f,.55f);
     wood(-1.65f,.12f,-1.05f,.35f,.48f,.55f);
-    // Fireplace and chimney, decorative fire.
-    stone(-1.3f,.12f,-4.75f,2.6f,.45f,.9f);
-    stone(-1.3f,.57f,-4.75f,.4f,1.6f,.9f);
-    stone(.9f,.57f,-4.75f,.4f,1.6f,.9f);
-    stone(-1.3f,2.17f,-4.75f,2.6f,.35f,.9f);
-    add(-.7f,.57f,-4.6f,1.4f,.5f,.45f,1,.37f,.06f,false);
-    stone(-.65f,6.12f,-4.4f,1.3f,2.8f,1.1f,false);
+    // Fireplace and chimney removed to open up the living-room wall.
     // Upstairs bed and chest.
     wood(-4.2f,3.12f,-3.8f,1.8f,.3f,2.6f);
     add(-4.1f,3.42f,-3.7f,1.6f,.23f,2.4f,.65f,.14f,.12f);
