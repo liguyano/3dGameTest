@@ -1058,7 +1058,17 @@ int main(int,char**){
     V pos{0,eye,10};float yaw=0,pitch=0,vy=0; bool fly=false, grounded=true;
     bool seatedOnSofa=false;
     V preSitPosition{};
-    float preSitYaw=0;
+    float preSitYaw=0,preSitPitch=0;
+    struct SitSpot { float x,z,yaw; const char* label; };
+    // All usable seats: living-room sofa, four dining stools, and the desk chair.
+    const SitSpot sitSpots[]={
+        {HX+1.80f,HZ+.14f,0.0f,"sofa"},
+        {HX-3.35f,HZ-1.48f,pi,"dining stool"},
+        {HX-2.35f,HZ-1.48f,pi,"dining stool"},
+        {HX-3.35f,HZ+.18f,0.0f,"dining stool"},
+        {HX-2.35f,HZ+.18f,0.0f,"dining stool"},
+        {HX-3.30f,HZ+3.22f,-pi*.5f,"desk chair"}
+    };
     GrassInteraction grassInteraction;
     bool running=true,locked=true,wire=false;
     Inventory inventory;
@@ -1154,14 +1164,24 @@ int main(int,char**){
                 if(e.key.scancode==SDL_SCANCODE_E){
                     if(seatedOnSofa){
                         // Stand exactly where the player approached from.
-                        pos=preSitPosition;yaw=preSitYaw;vy=0;seatedOnSofa=false;grounded=true;
+                        pos=preSitPosition;yaw=preSitYaw;pitch=preSitPitch;
+                        vy=0;seatedOnSofa=false;grounded=true;
                     }else if(lookingAtPicture())chooseAndLoadPicture();
-                    else if(std::hypot(pos.x-(HX+1.80f),pos.z-(HZ+.14f))<2.15f&&pos.y<3&&!fly){
-                        // Sit near the centre of the sofa, facing the coffee table.
-                        preSitPosition=pos;preSitYaw=yaw;
-                        pos={HX+1.80f,1.12f,HZ+.14f};
-                        yaw=0;pitch=0;vy=0;grounded=true;seatedOnSofa=true;
-                    }else if(std::hypot(pos.x-HX,pos.z-(HZ+4.8f))<3&&pos.y<3)doorOpen=!doorOpen;
+                    else if(!fly&&pos.y<3){
+                        // Use the nearest seat within reach; E toggles sitting/standing.
+                        const SitSpot* nearest=nullptr;
+                        float nearestDistance=1.45f;
+                        for(const auto& seat:sitSpots){
+                            const float d=std::hypot(pos.x-seat.x,pos.z-seat.z);
+                            if(d<nearestDistance){nearestDistance=d;nearest=&seat;}
+                        }
+                        if(nearest){
+                            preSitPosition=pos;preSitYaw=yaw;preSitPitch=pitch;
+                            pos={nearest->x,1.12f,nearest->z};
+                            yaw=nearest->yaw;pitch=0;vy=0;grounded=true;seatedOnSofa=true;
+                            SDL_Log("Sat down on %s. Press E to stand.",nearest->label);
+                        }else if(std::hypot(pos.x-HX,pos.z-(HZ+4.8f))<3)doorOpen=!doorOpen;
+                    }
                 }
                 if(e.key.scancode==SDL_SCANCODE_SPACE && grounded && !fly){vy=5.0f;grounded=false;}
             }
