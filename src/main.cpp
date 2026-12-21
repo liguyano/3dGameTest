@@ -423,6 +423,90 @@ void drawCreekScenery(){
     }
 }
 
+// Decorative meadow grass: small bent blade meshes, spread in patches with
+// deterministic jitter. Roots stay attached to the exact terrain triangles.
+unsigned grassHash(unsigned n){
+    n^=n>>16;n*=0x7feb352du;n^=n>>15;n*=0x846ca68bu;n^=n>>16;
+    return n;
+}
+float grassRandom(unsigned& seed){
+    seed=grassHash(seed+0x9e3779b9u);
+    return float(seed&0xffffffu)/16777216.f;
+}
+bool grassPlaceable(float x,float z){
+    constexpr float margin=.40f;
+    auto rect=[&](float x0,float z0,float x1,float z1){
+        return x>=x0-margin&&x<=x1+margin&&z>=z0-margin&&z<=z1+margin;
+    };
+    // Keep all paving, building footprints, and the bridge approaches clear.
+    if(rect(HX-5.9f,HZ-5.9f,HX+6.9f,HZ+6.7f)||
+       rect(shrineX-3.8f,shrineZ-4.1f,shrineX+3.8f,shrineZ+3.8f)||
+       rect(-1.35f,7.f,11.35f,9.7f)||
+       rect(HX-1.35f,HZ+5.f,HX+1.35f,17.f)||
+       rect(HX-3.7f,17.f,HX+3.7f,20.2f)||
+       rect(creekCenter(9.f)-4.8f,8.1f,creekCenter(9.f)+4.8f,9.9f)||
+       rect(-7.f,-1.2f,7.f,1.2f))return false;
+    if(std::abs(x-creekCenter(z))<creekBankWidth(z)+.65f)return false;
+    float y=terrainHeight(x,z);
+    if(y<-.001f)return false;
+    // Avoid the bases of trees, imported objects, and other low geometry.
+    for(const Block& b:house){
+        if(b.y>y+.6f||b.y+b.h<y-.15f)continue;
+        if(rect(b.x,b.z,b.x+b.w,b.z+b.d))return false;
+    }
+    return true;
+}
+void drawGrass(){
+    constexpr float spacing=.85f;
+    constexpr int grid=int((2*groundHalfExtent-1.f)/spacing);
+    for(int iz=0;iz<grid;++iz)for(int ix=0;ix<grid;++ix){
+        unsigned seed=grassHash(unsigned(ix+1)*73856093u^unsigned(iz+1)*19349663u);
+        float x=-groundHalfExtent+.5f+(ix+.12f+.76f*grassRandom(seed))*spacing;
+        float z=-groundHalfExtent+.5f+(iz+.12f+.76f*grassRandom(seed))*spacing;
+        // A broad patch pattern, not a visible planting grid.
+        float patch=.5f+.25f*std::sin(x*.38f+z*.19f)+.25f*std::sin(z*.42f-x*.17f);
+        float slope=std::abs(terrainHeight(x+.45f,z)-terrainHeight(x-.45f,z))+
+                    std::abs(terrainHeight(x,z+.45f)-terrainHeight(x,z-.45f));
+        float density=(.25f+.46f*patch)*(1.f-.55f*std::clamp(slope,0.f,1.f));
+        if(std::abs(x)<24.f&&std::abs(z)<25.f)density+=.13f;
+        if(grassRandom(seed)>density||!grassPlaceable(x,z))continue;
+        float clusterScale=.78f+.50f*grassRandom(seed);
+        int blades=4+int(grassRandom(seed)*3.f);
+        float phase=2*pi*grassRandom(seed);
+        for(int blade=0;blade<blades;++blade){
+            float a=phase+2*pi*blade/blades+.40f*grassRandom(seed);
+            float dx=std::cos(a),dz=std::sin(a);
+            float sx=-dz,sz=dx;
+            float offset=.035f+.08f*grassRandom(seed);
+            float bx=x+offset*dx,bz=z+offset*dz;
+            float y=terrainHeight(bx,bz)-.012f;
+            float height=(.18f+.23f*grassRandom(seed))*clusterScale;
+            float halfWidth=(.024f+.024f*grassRandom(seed))*clusterScale;
+            float lean=(.07f+.11f*grassRandom(seed))*clusterScale;
+            float tone=.87f+.25f*grassRandom(seed);
+            V root{.105f*tone,.265f*tone,.055f*tone};
+            V mid{.22f*tone,.46f*tone,.085f*tone};
+            V tipColor{.31f*tone,.59f*tone,.13f*tone};
+            V left{bx+sx*halfWidth,y,bz+sz*halfWidth};
+            V right{bx-sx*halfWidth,y,bz-sz*halfWidth};
+            // Bury both lower corners so blades remain planted on sloping terrain.
+            left.y=terrainHeight(left.x,left.z)-.014f;
+            right.y=terrainHeight(right.x,right.z)-.014f;
+            V ml{bx+dx*lean*.35f+sx*halfWidth*.65f,y+height*.63f,
+                 bz+dz*lean*.35f+sz*halfWidth*.65f};
+            V mr{bx+dx*lean*.35f-sx*halfWidth*.65f,y+height*.63f,
+                 bz+dz*lean*.35f-sz*halfWidth*.65f};
+            V tip{bx+dx*lean,y+height,bz+dz*lean};
+            // A slightly upward normal keeps the two-sided blade softly lit.
+            V n{-.30f*dx,.95f,-.30f*dz};
+            auto emit=[&](V p,V color,float bend){sceneVertices.push_back({p,n,color,8.f+bend});};
+            emit(left,root,0);emit(right,root,0);emit(mr,mid,.45f);
+            emit(left,root,0);emit(mr,mid,.45f);emit(ml,mid,.45f);
+            emit(ml,mid,.45f);emit(mr,mid,.45f);emit(tip,tipColor,1.f);
+        }
+    }
+}
+
 // Low-poly trees: tapered branching trunks and irregular faceted leaf clusters.
 V plus(V a,V b){return {a.x+b.x,a.y+b.y,a.z+b.z};}
 V times(V a,float s){return {a.x*s,a.y*s,a.z*s};}
@@ -810,6 +894,7 @@ int main(int,char**){
     std::string modelPath=std::string(SDL_GetBasePath()?SDL_GetBasePath():"")+"assets/models/medieval_cart.glb";
     if(!loadGLB(modelPath.c_str(),0,0,5.0f,1.0f))
         loadGLB("assets/models/medieval_cart.glb",0,0,5.0f,1.0f);
+    drawGrass();
     // Animated zombie uses local-space named rigid body parts.
     float zombieX=2.8f,zombieZ=5.8f,zombieYaw=0,zombiePhase=0,zombieGait=0;
     size_t zombieCollider=house.size();

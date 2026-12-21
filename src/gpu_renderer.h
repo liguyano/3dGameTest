@@ -20,7 +20,7 @@ cbuffer Camera : register(b0, space1) {
     float4 joint; // local pivot x,y,z, swing angle
     float4 weapon; // attack phase, attack type, reserved
     float4 zombie; // x,z,yaw,gait
-    float4 rifle; // cosmetic animation, reload animation, flash, water time
+    float4 rifle; // cosmetic animation, reload animation, flash, environment time
 };
 struct VSInput { float3 pos:TEXCOORD0; float3 normal:TEXCOORD1; float3 color:TEXCOORD2; float part:TEXCOORD3; };
 struct VSOutput { float4 pos:SV_Position; float3 normal:TEXCOORD0; float3 color:TEXCOORD1; float alpha:TEXCOORD2; };
@@ -91,6 +91,13 @@ VSOutput VSMain(VSInput i) {
     if(i.part==7.f){
         // Translucent creek, lit by moving ripples without displacing the shoreline.
         o.alpha=.72;
+    }else if(i.part>=8.f&&i.part<=9.f){
+        // Bend blade tips in a gentle wind while leaving their roots fixed.
+        float bend=saturate(i.part-8.f);
+        float gust=sin(rifle.w*1.8+i.pos.x*.31+i.pos.z*.27);
+        float flutter=sin(rifle.w*3.1+i.pos.z*.86);
+        worldPos.x+=bend*bend*(.025+.055*gust+.015*flutter);
+        worldPos.z+=bend*bend*(.012+.025*gust);
     }else if(i.part>19.5){
         float s=sin(weapon.z),c=cos(weapon.z);
         worldPos=float3(9.05+c*i.pos.x+s*i.pos.z,.12+i.pos.y,-2.20-s*i.pos.x+c*i.pos.z);
