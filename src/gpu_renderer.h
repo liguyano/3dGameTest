@@ -28,6 +28,8 @@ cbuffer Camera : register(b0, space1) {
     float4 weapon; // attack phase, attack type, reserved
     float4 zombie; // x,z,yaw,gait
     float4 rifle; // cosmetic animation, reload animation, flash, environment time
+    float4 playerShadow; // world x, world z, yaw radians, feet world height
+    float4 playerShadowMotion; // gait amount, reserved
     float4 grassContacts[8]; // x,z,terrain height, remaining pressure
 };
 cbuffer ShadowMatrices : register(b1, space1) {
@@ -143,6 +145,17 @@ VSOutput VSMain(VSInput i) {
         float bendPressure=pressure*bend*bend;
         worldPos.xz+=away*(.34f*bendPressure);
         worldPos.y-=.11f*bendPressure;
+    }else if(i.part>=30.f && i.part<35.f){
+        float3 q=i.pos;float3 pivot=float3(0,0,0);float angle=0;
+        float gait=playerShadowMotion.x*.62;
+        if(i.part==31.f){pivot=float3(-.12,.91,0);angle=gait;}
+        else if(i.part==32.f){pivot=float3(.12,.91,0);angle=-gait;}
+        else if(i.part==33.f){pivot=float3(-.31,1.36,0);angle=-gait*.48;}
+        else if(i.part==34.f){pivot=float3(.31,1.36,0);angle=gait*.48;}
+        if(i.part!=30.f){float3 v=q-pivot;float s=sin(angle),c=cos(angle);q=pivot+float3(v.x,c*v.y-s*v.z,s*v.y+c*v.z);normal=float3(normal.x,c*normal.y-s*normal.z,s*normal.y+c*normal.z);}
+        float s=sin(playerShadow.z),c=cos(playerShadow.z);
+        worldPos=float3(playerShadow.x+c*q.x+s*q.z,playerShadow.w+q.y,playerShadow.y-s*q.x+c*q.z);
+        normal=float3(c*normal.x+s*normal.z,normal.y,-s*normal.x+c*normal.z);
     }else if(i.part>19.5){
         float s=sin(weapon.z),c=cos(weapon.z);
         worldPos=float3(9.05+c*i.pos.x+s*i.pos.z,.12+i.pos.y,-2.20-s*i.pos.x+c*i.pos.z);
@@ -541,7 +554,7 @@ public:
         bulletHoleVertexCount=Uint32(mesh.size());
         return true;
     }
-    bool render(V pos,float yaw,float pitch,bool wire,Uint32 groundCount,Uint32 staticCount,Uint32 doorCount,bool open,Uint32 sheepStart,Uint32 sheepCount,const Uint32* legStart,const Uint32* legCount,float sheepX,float sheepYaw,float gait,const std::vector<Vertex>& ui,Uint32 swordStart,Uint32 swordCount,float swingPhase,int attackType,float zx,float zz,float zy,float zg,Uint32 rifleStart,Uint32 rifleCount,Uint32 flashStart,Uint32 flashCount,float kick,float reloadPose,float waterTime,const GrassContact* contacts){
+    bool render(V pos,float yaw,float pitch,float playerGait,bool wire,Uint32 groundCount,Uint32 staticCount,Uint32 doorCount,bool open,Uint32 sheepStart,Uint32 sheepCount,Uint32 playerShadowStart,Uint32 playerShadowCount,const Uint32* legStart,const Uint32* legCount,float sheepX,float sheepYaw,float gait,const std::vector<Vertex>& ui,Uint32 swordStart,Uint32 swordCount,float swingPhase,int attackType,float zx,float zz,float zy,float zg,Uint32 rifleStart,Uint32 rifleCount,Uint32 flashStart,Uint32 flashCount,float kick,float reloadPose,float waterTime,const GrassContact* contacts){
         auto* cmd=SDL_AcquireGPUCommandBuffer(device);
         if(!cmd)return false;
         SDL_GPUTexture* back=nullptr;Uint32 w=0,h=0;
@@ -565,15 +578,17 @@ public:
         float sy=std::sin(a),cy=std::cos(a),sp=std::sin(b),cp=std::cos(b);
         constexpr float n=.1f,f=150.f;
         float scale=1/std::tan(60.f*pi/360.f);
-        float camera[40+grassContactCount*4]={pos.x,pos.y,pos.z,0,cy,0,sy,0,
+        float camera[48+grassContactCount*4]={pos.x,pos.y,pos.z,0,cy,0,sy,0,
             -sy*sp,cp,cy*sp,0,sy*cp,sp,-cy*cp,0,
             scale*float(h)/float(w),scale,f/(f-n),-n*f/(f-n),sheepX,3.5f,sheepYaw,1,0,0,0,gait,swingPhase,float(attackType),doorAngle,0,zx,zz,zy,zg,kick,reloadPose,flashCount?1.f:0.f,waterTime};
+        camera[40]=pos.x;camera[41]=pos.z;camera[42]=yaw*pi/180.f;camera[43]=pos.y-1.70f;
+        camera[44]=playerGait;camera[45]=0;camera[46]=0;camera[47]=0;
         static_assert(grassContactCount==8,"HLSL and camera contact counts must match");
         for(int i=0;i<grassContactCount;++i){
-            camera[40+i*4]=contacts[i].x;
-            camera[41+i*4]=contacts[i].z;
-            camera[42+i*4]=contacts[i].y;
-            camera[43+i*4]=contacts[i].strength;
+            camera[48+i*4]=contacts[i].x;
+            camera[49+i*4]=contacts[i].z;
+            camera[50+i*4]=contacts[i].y;
+            camera[51+i*4]=contacts[i].strength;
         }
         // Build a directional-light view centred on the playable outdoor area.
         const float sunAngle=waterTime*0.012f;
@@ -594,7 +609,7 @@ public:
             {lightRight.x,lightRight.y,lightRight.z,0},{lightUp.x,lightUp.y,lightUp.z,0},
             {lightForward.x,lightForward.y,lightForward.z,0},
             {1.f/shadowRadius,1.f/shadowDepthRange,.0015f,1.f/2048.f}};
-        float shadowCamera[40+grassContactCount*4];std::memcpy(shadowCamera,camera,sizeof(camera));
+        float shadowCamera[48+grassContactCount*4];std::memcpy(shadowCamera,camera,sizeof(camera));
         shadowCamera[0]=shadowCenterWorld.x;shadowCamera[1]=shadowCenterWorld.y;shadowCamera[2]=shadowCenterWorld.z;
         shadowCamera[4]=lightRight.x;shadowCamera[5]=lightRight.y;shadowCamera[6]=lightRight.z;
         shadowCamera[8]=lightUp.x;shadowCamera[9]=lightUp.y;shadowCamera[10]=lightUp.z;
@@ -613,6 +628,7 @@ public:
         SDL_DrawGPUPrimitives(shadowPass,sheepStart-groundCount,1,groundCount,0);
         SDL_DrawGPUPrimitives(shadowPass,doorCount,1,staticCount,0);
         SDL_DrawGPUPrimitives(shadowPass,sheepCount,1,sheepStart,0);
+        SDL_DrawGPUPrimitives(shadowPass,playerShadowCount,1,playerShadowStart,0);
         SDL_EndGPURenderPass(shadowPass);
         SDL_PushGPUVertexUniformData(cmd,0,camera,sizeof(camera));
         SDL_PushGPUVertexUniformData(cmd,1,shadowData,sizeof(shadowData));
