@@ -1056,6 +1056,9 @@ int main(int,char**){
     std::vector<Vertex>().swap(sceneVertices);
     SDL_SetWindowRelativeMouseMode(w,true);
     V pos{0,eye,10};float yaw=0,pitch=0,vy=0; bool fly=false, grounded=true;
+    bool seatedOnSofa=false;
+    V preSitPosition{};
+    float preSitYaw=0;
     GrassInteraction grassInteraction;
     bool running=true,locked=true,wire=false;
     Inventory inventory;
@@ -1146,11 +1149,19 @@ int main(int,char**){
                 if(e.key.scancode==SDL_SCANCODE_ESCAPE){locked=!locked;SDL_SetWindowRelativeMouseMode(w,locked);}
                 if(e.key.scancode==SDL_SCANCODE_R&&inventory.rifleEquipped()&&rounds<gameMagazine&&reserve>0&&reloadTime==0)reloadTime=1.2f;
                 if(e.key.scancode==SDL_SCANCODE_F1)wire=!wire;
-                if(e.key.scancode==SDL_SCANCODE_H){pos={HX,eye,HZ+8};yaw=0;pitch=0;vy=0;}
-                if(e.key.scancode==SDL_SCANCODE_F2){fly=!fly;vy=0; if(!fly){pos={HX,eye,HZ+8};yaw=0;pitch=0;}}
+                if(e.key.scancode==SDL_SCANCODE_H){seatedOnSofa=false;pos={HX,eye,HZ+8};yaw=0;pitch=0;vy=0;}
+                if(e.key.scancode==SDL_SCANCODE_F2){seatedOnSofa=false;fly=!fly;vy=0; if(!fly){pos={HX,eye,HZ+8};yaw=0;pitch=0;}}
                 if(e.key.scancode==SDL_SCANCODE_E){
-                    if(lookingAtPicture())chooseAndLoadPicture();
-                    else if(std::hypot(pos.x-HX,pos.z-(HZ+4.8f))<3&&pos.y<3)doorOpen=!doorOpen;
+                    if(seatedOnSofa){
+                        // Stand exactly where the player approached from.
+                        pos=preSitPosition;yaw=preSitYaw;vy=0;seatedOnSofa=false;grounded=true;
+                    }else if(lookingAtPicture())chooseAndLoadPicture();
+                    else if(std::hypot(pos.x-(HX+1.80f),pos.z-(HZ+.14f))<2.15f&&pos.y<3&&!fly){
+                        // Sit near the centre of the sofa, facing the coffee table.
+                        preSitPosition=pos;preSitYaw=yaw;
+                        pos={HX+1.80f,1.12f,HZ+.14f};
+                        yaw=0;pitch=0;vy=0;grounded=true;seatedOnSofa=true;
+                    }else if(std::hypot(pos.x-HX,pos.z-(HZ+4.8f))<3&&pos.y<3)doorOpen=!doorOpen;
                 }
                 if(e.key.scancode==SDL_SCANCODE_SPACE && grounded && !fly){vy=5.0f;grounded=false;}
             }
@@ -1210,7 +1221,7 @@ int main(int,char**){
             if(!fly&&doorHits(pos.x,pos.y-eye,pos.z,next))break;
             doorAngle=next;
         }
-        if(!inventory.open){
+        if(!inventory.open&&!seatedOnSofa){
         const bool* k=SDL_GetKeyboardState(nullptr);
         float a=yaw*pi/180, f=float(k[SDL_SCANCODE_W])-float(k[SDL_SCANCODE_S]),s=float(k[SDL_SCANCODE_D])-float(k[SDL_SCANCODE_A]);
         float len=std::max(1.f,std::sqrt(f*f+s*s)),speed=(k[SDL_SCANCODE_LSHIFT]?10.f:5.f)*dt/len;
