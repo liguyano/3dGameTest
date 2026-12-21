@@ -231,7 +231,7 @@ float4 PSMain(VSOutput i):SV_Target0 {
     if(dot(i.normal,i.normal)<0.001)return float4(i.color,1);
     float3 light=normalize(sunDirection.xyz);
     float3 normalWS=normalize(i.normal);
-    float shadow=saturate(sampleSunShadow(i.shadowPos));
+    float shadow=(i.surface.w<0) ? 1.0 : saturate(sampleSunShadow(i.shadowPos));
     float sunDiffuse=saturate(dot(normalWS,light))*shadow;
     float skyFill=0.38+0.10*saturate(normalWS.y);
     float3 sunTint=float3(1.0,0.94,0.84);
@@ -604,7 +604,7 @@ public:
         SDL_PushGPUVertexUniformData(cmd,0,shadowCamera,sizeof(shadowCamera));
         SDL_PushGPUVertexUniformData(cmd,1,shadowData,sizeof(shadowData));
         SDL_GPUDepthStencilTargetInfo shadowDepth{};shadowDepth.texture=shadowMapTexture;shadowDepth.clear_depth=1.f;
-        shadowDepth.load_op=SDL_GPU_LOADOP_CLEAR;shadowDepth.store_op=SDL_GPU_STOREOP_STORE;
+        shadowDepth.load_op=SDL_GPU_LOADOP_CLEAR;shadowDepth.store_op=SDL_GPU_STOREOP_STORE;shadowDepth.cycle=true;
         shadowDepth.stencil_load_op=SDL_GPU_LOADOP_DONT_CARE;shadowDepth.stencil_store_op=SDL_GPU_STOREOP_DONT_CARE;
         auto* shadowPass=SDL_BeginGPURenderPass(cmd,nullptr,0,&shadowDepth);
         if(!shadowPass){SDL_Log("Sun shadow pass failed: %s",SDL_GetError());SDL_CancelGPUCommandBuffer(cmd);return false;}
