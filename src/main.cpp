@@ -1188,7 +1188,11 @@ int main(int,char**){
                             beginSeatTransition(sitTarget,nearest->yaw,0.f);
                             seatedOnSofa=true;vy=0;grounded=true;
                             SDL_Log("Sitting on %s. Press E to stand.",nearest->label);
-                        }else if(std::hypot(pos.x-HX,pos.z-(HZ+4.8f))<3)doorOpen=!doorOpen;
+                        }else if(std::hypot(pos.x-HX,pos.z-(HZ+4.8f))<3){
+                            // Swing the door away from the player's current side of the doorway.
+                            if(!doorOpen)doorOpenSign=(pos.z>(HZ+4.8f))?1.f:-1.f;
+                            doorOpen=!doorOpen;
+                        }
                     }
                 }
                 if(e.key.scancode==SDL_SCANCODE_SPACE && grounded && !fly){vy=5.0f;grounded=false;}
@@ -1241,7 +1245,7 @@ int main(int,char**){
             }
         }
         // Sweep the hinge in small angular steps; stop if the leaf would hit the player.
-        float desiredDoor=doorOpen?pi*.5f:0.f;
+        float desiredDoor=doorOpen?doorOpenSign*pi*.5f:0.f;
         float deltaDoor=std::clamp(desiredDoor-doorAngle,-2.8f*dt,2.8f*dt);
         int doorSteps=std::max(1,int(std::ceil(std::abs(deltaDoor)/.025f)));
         for(int j=0;j<doorSteps;++j){
