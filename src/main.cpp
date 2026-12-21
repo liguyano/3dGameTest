@@ -69,9 +69,10 @@ void sphere(){
         quad(spherePoint(a,c),spherePoint(a,d),spherePoint(b,d),spherePoint(b,c));
     }
 }
+constexpr int groundHalfExtent=50;
 void ground(){
     
-    for(int x=-30;x<30;++x)for(int z=-30;z<30;++z){
+    for(int x=-groundHalfExtent;x<groundHalfExtent;++x)for(int z=-groundHalfExtent;z<groundHalfExtent;++z){
         unsigned h=(unsigned)(x+30)*73856093u ^ (unsigned)(z+30)*19349663u;
         float k=float(h%100)/100;
         meshColor(.20f+.07f*k,.43f+.12f*k,.14f+.04f*k);
@@ -120,6 +121,150 @@ void drawStoneRoad(){
     // L-shaped route: initial spawn area to the house's front entrance.
     roadSection(-1.35f,7.0f,12.7f,2.7f,false);
     roadSection(HX-1.35f,HZ+5.0f,2.7f,7.0f-(HZ+5.0f),true);
+    // Branch from the existing torii approach to the new shrine courtyard.
+    roadSection(HX-1.35f,9.7f,2.7f,7.3f,true);
+    roadSection(HX-3.7f,17.0f,7.4f,3.2f,true);
+}
+
+// A small walk-in shrine on the far side of the existing torii.
+// All decorative meshes are baked; only structural blocks join the collision list.
+constexpr float shrineX=HX, shrineZ=24.f;
+void drawShrine(){
+    const V stoneGray{.48f,.49f,.47f}, cedar{.28f,.14f,.07f};
+    const V vermilion{.64f,.17f,.09f}, plasterWhite{.91f,.86f,.72f};
+    const V charcoal{.15f,.18f,.19f}, gold{.78f,.57f,.22f};
+    auto block=[&](float x,float y,float z,float w,float h,float d,V color,bool solid=false){
+        Block b{shrineX+x,y,shrineZ+z,w,h,d,color.x,color.y,color.z,solid};
+        boxDraw(b);
+        if(solid)house.push_back(b);
+    };
+    // Stone plinth and a shallow entry step: both are walkable.
+    block(-3.25f,0,-3.80f,6.5f,.09f,.60f,stoneGray,true);
+    block(-3.25f,0,-3.20f,6.5f,.18f,6.40f,stoneGray,true);
+    block(-3.05f,.18f,-3.00f,6.1f,.04f,6.0f,cedar,true);
+    for(int i=0;i<16;++i){
+        float x=-3.02f+.38f*i;
+        block(x,.22f,-2.97f,.365f,.012f,5.94f,
+              i%2?V{.47f,.30f,.16f}:V{.43f,.27f,.14f});
+    }
+    // Open-front worship hall; plaster side/rear walls and timber framing.
+    block(-2.65f,.22f,-1.45f,.18f,2.82f,3.90f,plasterWhite,true);
+    block(2.47f,.22f,-1.45f,.18f,2.82f,3.90f,plasterWhite,true);
+    block(-2.47f,.22f,2.27f,4.94f,2.82f,.18f,plasterWhite,true);
+    for(float x:{-2.78f,2.52f}){
+        for(float z:{-2.78f,-1.50f,.40f,2.25f}){
+            block(x,.22f,z,.26f,2.96f,.26f,vermilion,true);
+            block(x-.025f,.22f,z-.025f,.31f,.18f,.31f,charcoal);
+        }
+        block(x,.22f,-1.45f,.26f,.18f,3.90f,cedar);
+        block(x,2.84f,-2.85f,.26f,.24f,5.55f,cedar,true);
+        // Side lattice decoration, attached to the solid walls.
+        float out=x<0?x-.035f:x+.26f;
+        for(float z:{-.8f,-.48f,-.16f,.16f,.48f,.80f})
+            block(out,1.0f,z,.035f,1.05f,.055f,cedar);
+        for(float y:{1.0f,1.48f,1.98f})
+            block(out,y,-.86f,.035f,.07f,1.78f,cedar);
+    }
+    for(float z:{-2.83f,-1.60f,2.20f}){
+        block(-2.83f,2.86f,z,5.66f,.25f,.32f,vermilion,true);
+        block(-2.93f,3.06f,z-.05f,5.86f,.16f,.42f,cedar);
+    }
+    // Two front pillars frame the freely accessible central entrance.
+    for(float x:{-1.85f,1.59f})
+        block(x,.22f,-1.50f,.26f,2.80f,.26f,vermilion,true);
+    block(-2.50f,2.58f,-1.51f,5.0f,.14f,.20f,cedar);
+    block(-.62f,2.28f,-1.65f,1.24f,.34f,.10f,cedar);
+    block(-.50f,2.34f,-1.67f,1.00f,.22f,.02f,gold);
+
+    // Interior altar and wooden offering box with visible slats.
+    block(-1.55f,.22f,1.35f,3.10f,.74f,.86f,cedar,true);
+    block(-1.65f,.94f,1.28f,3.30f,.12f,1.00f,vermilion);
+    block(-.62f,1.06f,1.76f,1.24f,.58f,.41f,cedar);
+    block(-.38f,1.16f,1.73f,.76f,.32f,.035f,gold);
+    for(float x:{-1.18f,1.18f}){
+        block(x-.09f,1.06f,1.67f,.18f,.25f,.18f,plasterWhite);
+        block(x-.035f,1.31f,1.72f,.07f,.22f,.07f,gold);
+    }
+    block(-.80f,.22f,-.38f,1.60f,.58f,.62f,cedar,true);
+    block(-.84f,.80f,-.42f,1.68f,.09f,.10f,vermilion);
+    block(-.84f,.80f,.20f,1.68f,.09f,.10f,vermilion);
+    for(int i=0;i<9;++i)
+        block(-.80f+i*.18f,.80f,-.32f,.10f,.09f,.52f,cedar);
+    // Hanging bell rope and folded white paper streamers under the front beam.
+    block(-.028f,1.62f,-1.77f,.056f,1.24f,.056f,V{.67f,.52f,.30f});
+    block(-.15f,2.68f,-1.90f,.30f,.18f,.30f,gold);
+    meshPush();meshTranslate(shrineX,0,shrineZ);
+    for(float x:{-1.30f,-.78f,.78f,1.30f}){
+        meshColor(.94f,.92f,.84f);
+        quad({x,2.57f,-1.66f},{x+.13f,2.57f,-1.66f},
+             {x+.03f,2.32f,-1.69f},{x-.10f,2.32f,-1.69f});
+        quad({x-.10f,2.32f,-1.69f},{x+.03f,2.32f,-1.69f},
+             {x+.11f,2.10f,-1.66f},{x-.02f,2.10f,-1.66f});
+    }
+
+    // Curved tiled gable roof, ridge running along X. Front eaves cover the porch.
+    auto roof=[](float x,float side,float u){
+        const float span=side<0?3.65f:3.10f;
+        float corner=.16f*std::pow(std::abs(x)/3.48f,6.f);
+        return V{x,3.12f+1.52f*(.36f*u+.64f*u*u)+corner*(1-u),
+                 side*span*(1-u)};
+    };
+    auto roofQuad=[&](float side,float x0,float x1,float u0,float u1,float lift){
+        V a=roof(x0,side,u0),b=roof(x0,side,u1),c=roof(x1,side,u1),d=roof(x1,side,u0);
+        a.y+=lift;b.y+=lift;c.y+=lift;d.y+=lift;
+        if(side<0)quad(a,b,c,d);else quad(d,c,b,a);
+    };
+    for(float side:{-1.f,1.f}){
+        for(int row=0;row<12;++row){
+            float lo=float(row)/12,hi=float(row+1)/12;
+            for(int col=0;col<20;++col){
+                float a=-3.48f+6.96f*col/20,b=-3.48f+6.96f*(col+1)/20;
+                float shade=.90f+.10f*((row*13+col*7)%5)/4.f;
+                meshColor(charcoal.x*shade,charcoal.y*shade,charcoal.z*shade);
+                roofQuad(side,a,b,lo,hi,0);
+                meshColor(.23f,.25f,.26f);
+                roofQuad(side,a,b,lo,lo+.015f,.022f);
+                meshColor(.105f,.12f,.13f);
+                roofQuad(side,a,a+.018f,lo,hi,.029f);
+            }
+        }
+        // Dark fascia following the lifted eaves.
+        for(int i=0;i<20;++i){
+            float a=-3.48f+6.96f*i/20,b=-3.48f+6.96f*(i+1)/20;
+            V p=roof(a,side,0),q=roof(b,side,0),r=q,s=p;
+            r.y-=.13f;s.y-=.13f;
+            meshColor(.20f,.11f,.065f);
+            if(side<0)quad(p,q,r,s);else quad(q,p,s,r);
+        }
+        // Close the gables over the side walls.
+        for(float x:{-2.65f,2.65f})for(int i=0;i<12;++i){
+            V a=roof(x,side,float(i)/12),b=roof(x,side,float(i+1)/12);
+            // Only fill above the walls, trimming the porch overhang.
+            if(a.z< -2.65f || a.z>2.65f)continue;
+            V c=b,d=a;c.y=3.04f;d.y=3.04f;
+            meshColor(plasterWhite.x,plasterWhite.y,plasterWhite.z);
+            if((x<0)==(side<0))quad(a,b,c,d);else quad(d,c,b,a);
+        }
+    }
+    meshPop();
+    block(-3.55f,4.58f,-.15f,7.10f,.20f,.30f,charcoal);
+    block(-3.58f,4.78f,-.085f,7.16f,.10f,.17f,V{.23f,.25f,.25f});
+    // Raised ridge ends, small gold accents, and stone lanterns beside the steps.
+    for(float x:{-3.48f,3.28f}){
+        block(x,4.74f,-.18f,.20f,.30f,.36f,charcoal);
+        block(x,4.98f,-.12f,.20f,.08f,.24f,gold);
+    }
+    for(float x:{-2.85f,2.85f}){
+        block(x-.40f,0,-5.80f,.80f,.18f,.80f,stoneGray,true);
+        block(x-.19f,.18f,-5.59f,.38f,.70f,.38f,stoneGray,true);
+        block(x-.33f,.88f,-5.73f,.66f,.10f,.66f,stoneGray);
+        block(x-.24f,.98f,-5.64f,.48f,.38f,.48f,V{.74f,.58f,.30f});
+        for(float dx:{-.29f,.20f})for(float dz:{-5.69f,-5.20f})
+            block(x+dx,.98f,dz,.09f,.40f,.09f,stoneGray);
+        block(x-.43f,1.38f,-5.83f,.86f,.13f,.86f,stoneGray);
+        meshPush();meshTranslate(shrineX+x,1.51f,shrineZ-5.40f);
+        meshScale(.39f,.18f,.39f);meshColor(.42f,.44f,.42f);pyramid();meshPop();
+    }
 }
 
 // Low-poly trees: tapered branching trunks and irregular faceted leaf clusters.
@@ -174,7 +319,7 @@ bool raycastWorld(V origin,V direction,const std::vector<Block>& blocks,size_t i
         float t=-origin.y/direction.y;
         if(t>0.f&&t<best){
             float x=origin.x+direction.x*t,z=origin.z+direction.z*t;
-            if(x>=-30.f&&x<=30.f&&z>=-30.f&&z<=30.f){
+            if(x>=-groundHalfExtent&&x<=groundHalfExtent&&z>=-groundHalfExtent&&z<=groundHalfExtent){
                 best=t;hitNormal={0,1,0};found=true;
             }
         }
@@ -265,6 +410,16 @@ void drawTrees(){
     makeTree(3,-13,1.1f,73);
     makeTree(-10,-5,.95f,97);
     makeTree(-13,13,1.2f,113);
+    // Frame the expanded meadow and shrine without blocking the approach.
+    makeTree(3,25,1.15f,131);
+    makeTree(17,26,1.18f,151);
+    makeTree(5,34,1.30f,173);
+    makeTree(23,19,1.08f,191);
+    makeTree(-22,18,1.18f,211);
+    makeTree(-31,-17,1.30f,239);
+    makeTree(30,-23,1.25f,251);
+    makeTree(37,9,1.1f,271);
+    makeTree(-27,34,1.15f,293);
 }
 
 // Small faceted sheep, facing +Z. All geometry is baked once into the GPU mesh.
@@ -467,6 +622,7 @@ int main(int,char**){
     buildNameplate();
     house.insert(house.end(),furnitureColliders.begin(),furnitureColliders.end());
     drawTrees();
+    drawShrine();
     makeCow(-3.5f,-5.5f);
     // Resolve assets relative to the executable, then the current directory.
     std::string modelPath=std::string(SDL_GetBasePath()?SDL_GetBasePath():"")+"assets/models/medieval_cart.glb";
@@ -718,6 +874,10 @@ int main(int,char**){
             pos.x+=dx;pos.z+=dz;
             pos.y=std::max(.2f,pos.y+5*dt*(float(k[SDL_SCANCODE_SPACE])-float(k[SDL_SCANCODE_LCTRL])));
         }else{
+            // Walking stays on visible terrain; free-flight mode remains unrestricted.
+            constexpr float edge=groundHalfExtent-radius;
+            dx=std::clamp(pos.x+dx,-edge,edge)-pos.x;
+            dz=std::clamp(pos.z+dz,-edge,edge)-pos.z;
             movePlayer(pos,dx,dz,grounded);
             float feet=pos.y-eye;
             vy-=12*dt;
