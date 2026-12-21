@@ -3,6 +3,8 @@
 #include <cstdio>
 #include <string>
 #include <cstring>
+#include <map>
+#include <utility>
 struct ItemStack { int id=0,count=0; };
 class Inventory {
     static constexpr int slots=36;
@@ -14,6 +16,84 @@ class Inventory {
     float scale=1,ox=0,oy=0;
     int screenW=960,screenH=540;
     std::vector<Vertex> mesh;
+    struct TextRun {int x0,x1,y,coverage;};
+    struct RasterText {
+        std::vector<TextRun> runs;
+        int left=0,top=0,width=0,height=0;
+        bool valid=false;
+    };
+    bool fontSearched=false,ttfActive=false;
+    std::string fontPath;
+    std::map<int,TTF_Font*> uiFonts;
+    std::map<std::pair<int,std::string>,RasterText> textCache;
+    TTF_Font* uiFont(int size){
+        if(!fontSearched){
+            fontSearched=true;
+            if(!TTF_Init()){SDL_Log("UI TTF_Init: %s",SDL_GetError());return nullptr;}
+            ttfActive=true;
+            for(const auto& path:gameFontPaths()){
+                auto utf8=path.u8string();
+                TTF_Font* candidate=TTF_OpenFont(utf8.c_str(),float(size));
+                if(!candidate)continue;
+                // Each current UI label can be rendered by this font.
+                bool supported=true;
+                for(char c='A';c<='Z';++c)if(!TTF_FontHasGlyph(candidate,Uint32(c)))supported=false;
+                for(char c='0';c<='9';++c)if(!TTF_FontHasGlyph(candidate,Uint32(c)))supported=false;
+                for(char c: {' ','/','-',':'})if(!TTF_FontHasGlyph(candidate,Uint32(c)))supported=false;
+                if(supported){
+                    fontPath=utf8;uiFonts.emplace(size,candidate);
+                    SDL_Log("UI TTF font: %s",fontPath.c_str());break;
+                }
+                TTF_CloseFont(candidate);
+            }
+            if(fontPath.empty())SDL_Log("UI: no suitable TTF font; using bitmap fallback");
+        }
+        if(fontPath.empty())return nullptr;
+        auto found=uiFonts.find(size);
+        if(found!=uiFonts.end())return found->second;
+        TTF_Font* font=TTF_OpenFont(fontPath.c_str(),float(size));
+        uiFonts.emplace(size,font);
+        if(!font)SDL_Log("UI font size %d: %s",size,SDL_GetError());
+        return font;
+    }
+    const RasterText& rasterText(const char* str,int size){
+        auto key=std::make_pair(size,std::string(str));
+        auto found=textCache.find(key);
+        if(found!=textCache.end())return found->second;
+        // Bound memory for changing HUD numbers and window sizes.
+        if(textCache.size()>=256)textCache.clear();
+        RasterText result;
+        if(TTF_Font* font=uiFont(size)){
+            SDL_Surface* glyphs=TTF_RenderText_Blended(font,str,0,{255,255,255,255});
+            SDL_Surface* rgba=glyphs?SDL_ConvertSurface(glyphs,SDL_PIXELFORMAT_RGBA32):nullptr;
+            if(rgba&&SDL_LockSurface(rgba)){
+                int left=rgba->w,top=rgba->h,right=0,bottom=0;
+                for(int y=0;y<rgba->h;++y){
+                    auto* row=static_cast<const Uint8*>(rgba->pixels)+size_t(y)*rgba->pitch;
+                    for(int x=0;x<rgba->w;){
+                        int coverage=(row[4*x+3]+8)/17;
+                        int end=x+1;
+                        while(end<rgba->w&&(row[4*end+3]+8)/17==coverage)++end;
+                        if(coverage){
+                            result.runs.push_back({x,end,y,coverage});
+                            left=std::min(left,x);right=std::max(right,end);
+                            top=std::min(top,y);bottom=std::max(bottom,y+1);
+                        }
+                        x=end;
+                    }
+                }
+                if(right>left&&bottom>top){
+                    result.left=left;result.top=top;
+                    result.width=right-left;result.height=bottom-top;
+                    result.valid=true;
+                }
+                SDL_UnlockSurface(rgba);
+            }
+            if(rgba)SDL_DestroySurface(rgba);
+            if(glyphs)SDL_DestroySurface(glyphs);
+        }
+        return textCache.emplace(std::move(key),std::move(result)).first->second;
+    }
     const char* name(int id)const{
         switch(id){case 1:return "WOOD";case 2:return "STONE";case 3:return "APPLE";case 4:return "SWORD";case 5:return "WOOL";case 6:return "BREAD";case 7:return "RIFLE";default:return "EMPTY";}
     }
@@ -22,10 +102,11 @@ class Inventory {
         if(i<9)return {246.f+52*i,474,48,48};
         return {246.f+52*((i-9)%9),154.f+52*((i-9)/9),48,48};
     }
-    void rect(float x,float y,float w,float h,V color){
+    void rect(float x,float y,float w,float h,V color,float opacity=1.f){
         auto p=[&](float a,float b){return V{2*(ox+a*scale)/screenW-1,1-2*(oy+b*scale)/screenH,0};};
         V a=p(x,y),b=p(x+w,y),c=p(x+w,y+h),d=p(x,y+h);
-        for(V v:{a,b,c,a,c,d})mesh.push_back({v,{0,0,0},color,-1});
+        // Reserve the range (-1,-.5) for antialiased UI coverage; -1 stays opaque.
+        for(V v:{a,b,c,a,c,d})mesh.push_back({v,{0,0,0},color,-.5f-.5f*opacity});
     }
     void frame(Rect r,V edge,V fill,float border=2){
         rect(r.x,r.y,r.w,r.h,edge);rect(r.x+border,r.y+border,r.w-2*border,r.h-2*border,fill);
@@ -75,6 +156,21 @@ class Inventory {
         }
     }
     void text(float x,float y,const char* s,float p,V color){
+        if(!*s)return;
+        // Rasterize for the screen resolution, with a cost limit at very high DPI.
+        const int size=std::clamp(int(std::lround(11.f*p*std::min(scale,2.f))),8,80);
+        const auto& raster=rasterText(s,size);
+        if(raster.valid&&mesh.size()+6*raster.runs.size()<100000){
+            // Fit inside the old logical label footprint; clipping is avoided
+            // even when a user supplies a font with wider glyphs.
+            float k=std::min(7.f*p/raster.height,6.f*p*float(std::strlen(s))/raster.width);
+            for(const auto& run:raster.runs)
+                rect(x+(run.x0-raster.left)*k,y+(run.y-raster.top)*k,
+                     (run.x1-run.x0)*k,k,color,float(run.coverage)/15.f);
+            return;
+        }
+        // Built-in pixel font is only the fallback if TTF is unavailable or
+        // this frame's UI geometry would exceed the renderer's vertex budget.
         for(;*s;++s,x+=6*p){const char* g=glyph(*s);for(int j=0;j<7;++j)for(int i=0;i<5;++i)if(g[j*5+i]=='1')rect(x+i*p,y+j*p,p,p,color);}
     }
     void icon(int id,float x,float y){
@@ -127,6 +223,14 @@ public:
         return mesh;
     }
     bool open=false;
+    void shutdownText(){
+        for(auto& entry:uiFonts)if(entry.second)TTF_CloseFont(entry.second);
+        uiFonts.clear();textCache.clear();fontPath.clear();
+        if(ttfActive){TTF_Quit();ttfActive=false;}
+    }
+    ~Inventory(){shutdownText();}
+    Inventory(const Inventory&)=delete;
+    Inventory& operator=(const Inventory&)=delete;
     Inventory(){items[0]={4,1};items[1]={1,24};items[2]={2,16};items[3]={3,5};items[4]={6,3};items[5]={7,1};items[9]={5,12};items[10]={1,32};}
     bool swordEquipped() const {return items[selected].id==4 && items[selected].count>0;}
     bool rifleEquipped() const {return items[selected].id==7 && items[selected].count>0;}

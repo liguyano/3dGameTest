@@ -6,11 +6,7 @@
 #include <cstdlib>
 #include <string>
 namespace fs=std::filesystem;
-void buildNameplate(){
-    const float x=HX+1.72f,y=1.88f,z=HZ+5.04f,w=.82f,h=.37f;
-    boxDraw({x-w*.5f,y,z-.035f,w,h,.065f,.25f,.15f,.075f,false});
-    boxDraw({x-w*.5f+.035f,y+.035f,z+.031f,w-.07f,h-.07f,.012f,.64f,.44f,.24f,false});
-    if(!TTF_Init()){SDL_Log("TTF_Init: %s",SDL_GetError());return;}
+static std::vector<fs::path> gameFontPaths(){
     std::vector<fs::path> fonts;
     auto scan=[&](const fs::path& root){
         std::error_code ec;
@@ -29,9 +25,17 @@ void buildNameplate(){
     if(const char* base=SDL_GetBasePath())scan(fs::path(base)/"assets"/"fonts");
     scan("assets/fonts");
     if(const char* windir=std::getenv("WINDIR")){
-        for(const char* n:{"YuGothM.ttc","meiryo.ttc","msgothic.ttc","msyh.ttc","simsun.ttc"})
+        for(const char* n:{"YuGothM.ttc","meiryo.ttc","msgothic.ttc","msyh.ttc","simsun.ttc","segoeui.ttf","arial.ttf"})
             fonts.push_back(fs::path(windir)/"Fonts"/n);
     }
+    return fonts;
+}
+void buildNameplate(){
+    const float x=HX+1.72f,y=1.88f,z=HZ+5.04f,w=.82f,h=.37f;
+    boxDraw({x-w*.5f,y,z-.035f,w,h,.065f,.25f,.15f,.075f,false});
+    boxDraw({x-w*.5f+.035f,y+.035f,z+.031f,w-.07f,h-.07f,.012f,.64f,.44f,.24f,false});
+    if(!TTF_Init()){SDL_Log("TTF_Init: %s",SDL_GetError());return;}
+    const auto fonts=gameFontPaths();
     TTF_Font* font=nullptr;
     for(const auto& path:fonts){
         auto u8=path.u8string();

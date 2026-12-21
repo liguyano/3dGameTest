@@ -117,6 +117,7 @@ VSOutput VSMain(VSInput i) {
     }
     if(i.part<-1.5){o.alpha=.26;}
     else if(i.part<-.5){
+        o.alpha=saturate((-i.part-.5)*2.0);
         o.pos=float4(i.pos.xy,0,1);o.normal=float3(0,0,0);o.color=i.color;return o;
     }
     if(i.part==7.f){
@@ -594,7 +595,7 @@ public:
             shadowPipeline=makeShadowPipeline(vs,shadowPs);
             solid=makePipeline(vs,ps,false);
             if(solid)lines=makePipeline(vs,ps,true);
-            uiPipeline=makePipeline(vs,ps,false,true);
+            uiPipeline=makePipeline(vs,ps,false,true,true);
             glassPipeline=makePipeline(vs,ps,false,false,true);
         }
         if(vs)SDL_ReleaseGPUShader(device,vs);

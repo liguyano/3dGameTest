@@ -1399,5 +1399,5 @@ int main(int,char**){
             SDL_Log("SDL_GPU rendering failed: %s",SDL_GetError());running=false;
         }
     }
-    renderer.shutdown();SDL_DestroyWindow(w);SDL_Quit();return 0;
+    inventory.shutdownText();renderer.shutdown();SDL_DestroyWindow(w);SDL_Quit();return 0;
 }
