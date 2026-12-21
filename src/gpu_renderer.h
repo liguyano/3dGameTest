@@ -46,6 +46,9 @@ cbuffer Lighting : register(b0, space3) {
     float4 viewer;
     float4 lamps[8]; // local centre and strength
     float4 sunDirection; // world-space direction toward the sun
+    float4 lampBlockCount[8];
+    float4 lampBlockMin[192];
+    float4 lampBlockMax[192];
 };
 struct VSInput { float3 pos:TEXCOORD0; float3 normal:TEXCOORD1; float3 color:TEXCOORD2; float part:TEXCOORD3; };
 struct VSOutput { float4 pos:SV_Position; float3 normal:TEXCOORD0; float3 color:TEXCOORD1; float alpha:TEXCOORD2; float4 surface:TEXCOORD3; float4 shadowPos:TEXCOORD4; };
@@ -239,6 +242,28 @@ float sampleSunShadow(float4 shadowPos) {
     }
     return sum/9.0;
 }
+// Segment-box occlusion with a small inset to avoid self-shadowing.
+float lampOcclusion(float3 p,float3 l,int k){
+    float3 ray=l-p;
+    float3 inv=1.0/(sign(ray+1e-7)*max(abs(ray),1e-5));
+    float visibility=1;
+    [loop] for(int j=0;j<(int)lampBlockCount[k].x;j++){
+        int index=k*24+j;
+        float3 lo=lampBlockMin[index].xyz+.025;
+        float3 hi=lampBlockMax[index].xyz-.025;
+        if(any(hi<=lo))continue;
+        if(all(p>=lo-.055)&&all(p<=hi+.055))continue;
+        if(all(l>=lo-.055)&&all(l<=hi+.055))continue;
+        float3 a=(lo-p)*inv,b=(hi-p)*inv;
+        float3 nearT=min(a,b),farT=max(a,b);
+        float enter=max(max(nearT.x,nearT.y),nearT.z);
+        float leave=min(min(farT.x,farT.y),farT.z);
+        if(leave>max(enter,.025)&&enter<.97){
+            visibility=min(visibility,.12+.88*(1-smoothstep(0,.035,leave-max(enter,.025))));
+        }
+    }
+    return visibility;
+}
 float4 PSMain(VSOutput i):SV_Target0 {
     if(i.alpha<.99)return float4(i.color,i.alpha);
     if(dot(i.normal,i.normal)<0.001)return float4(i.color,1);
@@ -265,6 +290,8 @@ float4 PSMain(VSOutput i):SV_Target0 {
         float d2=dot(d,d);
         float visibility=roomLight(p,l);
         if(visibility==0)continue;
+        if(d2>=16)continue;
+        visibility*=lampOcclusion(p+n*.035,l,k);
         float cosine=saturate(dot(n,d)*rsqrt(max(d2,.001)));
         float falloff=saturate(1-d2/16);
         illumination+=visibility*lamps[k].w*(.18+.82*cosine)*falloff*falloff/(1+.58*d2);
@@ -638,13 +665,45 @@ public:
         SDL_GPUDepthStencilTargetInfo d{};d.texture=depth;d.clear_depth=1;
         d.load_op=SDL_GPU_LOADOP_CLEAR;d.store_op=SDL_GPU_STOREOP_DONT_CARE;
         d.stencil_load_op=SDL_GPU_LOADOP_DONT_CARE;d.stencil_store_op=SDL_GPU_STOREOP_DONT_CARE;d.cycle=true;
-        float lighting[11][4]={{HX,0,HZ,0},{pos.x,pos.y,pos.z,0}};
+        float lighting[403][4]={{HX,0,HZ,0},{pos.x,pos.y,pos.z,0}};
         for(int i=0;i<8;++i){
             auto& l=lighting[i+2];
             l[0]=houseLamps[i].x;l[1]=houseLamps[i].y+.29f;l[2]=houseLamps[i].z;
             l[3]=l[2]>4.78f?1.35f:2.65f;
         }
         lighting[10][0]=sun.x;lighting[10][1]=sun.y;lighting[10][2]=sun.z;lighting[10][3]=0;
+        // Select nearby opaque collision proxies for each lamp. All coordinates
+        // are house-local, matching the existing indoor lighting shader.
+        for(int k=0;k<8;++k){
+            const auto& l=lighting[k+2];
+            struct Candidate { Block b; float distance; };
+            std::vector<Candidate> candidates;
+            auto addCaster=[&](Block b){
+                if(!b.solid||b.glass||b.w<.06f||b.h<.06f||b.d<.06f)return;
+                b.x-=HX;b.z-=HZ;
+                float dx=l[0]-std::clamp(l[0],b.x,b.x+b.w);
+                float dy=l[1]-std::clamp(l[1],b.y,b.y+b.h);
+                float dz=l[2]-std::clamp(l[2],b.z,b.z+b.d);
+                float d2=dx*dx+dy*dy+dz*dz;
+                if(d2<16.f&&d2>.0025f)candidates.push_back({b,d2});
+            };
+            for(const auto& b:house)addCaster(b);
+            addCaster(doorBlock());
+            std::sort(candidates.begin(),candidates.end(),[](const Candidate& a,const Candidate& b){return a.distance<b.distance;});
+            int count=0;
+            auto pack=[&](const Block& b){
+                int index=k*24+count++;
+                auto& lo=lighting[19+index];auto& hi=lighting[211+index];
+                lo[0]=b.x;lo[1]=b.y;lo[2]=b.z;
+                hi[0]=b.x+b.w;hi[1]=b.y+b.h;hi[2]=b.z+b.d;
+            };
+            if(playerShadowCount){
+                Block player{pos.x-HX-.23f,pos.y-1.65f,pos.z-HZ-.16f,.46f,1.75f,.32f,0,0,0,true};
+                pack(player);
+            }
+            for(const auto& candidate:candidates){if(count>=24)break;pack(candidate.b);}
+            lighting[11+k][0]=float(count);
+        }
         SDL_PushGPUFragmentUniformData(cmd,0,lighting,sizeof(lighting));
         auto* pass=SDL_BeginGPURenderPass(cmd,&color,1,&d);
         SDL_BindGPUGraphicsPipeline(pass,solid);
