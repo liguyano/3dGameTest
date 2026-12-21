@@ -51,11 +51,12 @@ cbuffer Lighting : register(b0, space3) {
     float4 lampBlockMax[192];
 };
 struct VSInput { float3 pos:TEXCOORD0; float3 normal:TEXCOORD1; float3 color:TEXCOORD2; float part:TEXCOORD3; };
-struct VSOutput { float4 pos:SV_Position; float3 normal:TEXCOORD0; float3 color:TEXCOORD1; float alpha:TEXCOORD2; float4 surface:TEXCOORD3; float4 shadowPos:TEXCOORD4; };
+struct VSOutput { float4 pos:SV_Position; float3 normal:TEXCOORD0; float3 color:TEXCOORD1; float alpha:TEXCOORD2; float3 surface:TEXCOORD3; float4 shadowPos:TEXCOORD4; nointerpolation int material:TEXCOORD5; };
 VSOutput VSMain(VSInput i) {
     VSOutput o;
     o.alpha=1;
-    o.surface=float4(0,0,0,-1);
+    o.surface=float3(0,0,0);
+    o.material=-1;
     o.shadowPos=float4(0,0,1,1);
     float3 worldPos=i.pos;
     float3 normal=i.normal;
@@ -193,7 +194,8 @@ VSOutput VSMain(VSInput i) {
         worldPos=float3(animal.x+c*q.x+s*q.z,q.y,animal.y-s*q.x+c*q.z);
         normal=float3(c*normal.x+s*normal.z,normal.y,-s*normal.x+c*normal.z);
     }
-    o.surface=float4(worldPos,i.part==.25 ? 1 : (i.part==.125 ? -2 : 0));
+    o.surface=worldPos;
+    o.material=i.part==.25 ? 1 : (i.part==.125 ? -2 : 0);
     float3 p=worldPos-eyePosition.xyz;
     float z=dot(p,forwardAxis.xyz);
     o.pos=float4(dot(p,rightAxis.xyz)*projection.x,
@@ -265,46 +267,119 @@ float lampOcclusion(float3 p,float3 l,int k){
     }
     return visibility;
 }
-float terrainHash(float2 p){
-    float3 q=frac(float3(p.x,p.y,p.x)*.1031);
-    q+=dot(q,q.yzx+33.33);
-    return frac((q.x+q.y)*q.z);
+// Signed integer lattice hash (including negative world coordinates).
+// No repeating UV tile, trigonometric hash, or periodic colour bands.
+uint terrainHash(int2 cell){
+    uint h=asuint(cell.x)*0x9e3779b9u ^ asuint(cell.y)*0x85ebca6bu;
+    h^=h>>16; h*=0x7feb352du;
+    h^=h>>15; h*=0x846ca68bu;
+    return h^(h>>16);
 }
-float terrainNoise(float2 p){
-    float2 cell=floor(p), f=frac(p);
-    f=f*f*(3-2*f);
-    return lerp(lerp(terrainHash(cell),terrainHash(cell+float2(1,0)),f.x),
-                lerp(terrainHash(cell+float2(0,1)),terrainHash(cell+1),f.x),f.y);
+float2 terrainGradient(int2 cell){
+    uint h=terrainHash(cell);
+    float2 g=float2(float(h&65535u),float(h>>16))*(2.0/65535.0)-1.0;
+    return g*rsqrt(max(dot(g,g),1e-8));
+}
+// Quintic gradient noise: value and analytic derivatives in lattice space.
+// Adjacent cells agree at their edges, including their first derivatives.
+float3 terrainNoise(float2 p){
+    int2 cell=int2(floor(p));
+    float2 f=frac(p);
+    float2 u=f*f*f*(f*(f*6.0-15.0)+10.0);
+    float2 du=30.0*f*f*(f-1.0)*(f-1.0);
+    float2 g00=terrainGradient(cell);
+    float2 g10=terrainGradient(cell+int2(1,0));
+    float2 g01=terrainGradient(cell+int2(0,1));
+    float2 g11=terrainGradient(cell+int2(1,1));
+    float a=dot(g00,f);
+    float b=dot(g10,f-float2(1,0));
+    float c=dot(g01,f-float2(0,1));
+    float d=dot(g11,f-float2(1,1));
+    float lo=lerp(a,b,u.x), hi=lerp(c,d,u.x);
+    float dx=lerp(lerp(g00.x,g10.x,u.x)+(b-a)*du.x,
+                  lerp(g01.x,g11.x,u.x)+(d-c)*du.x,u.y);
+    float dy=lerp(lerp(g00.y,g10.y,u.x),lerp(g01.y,g11.y,u.x),u.y)
+             +(hi-lo)*du.y;
+    return float3(lerp(lo,hi,u.y),dx,dy);
+}
+float terrainBandwidth(float footprint){
+    // Fade to the zero mean of each octave before it becomes unresolved.
+    return 1.0-smoothstep(.25,.70,footprint);
+}
+float terrainFootprint(float2 dx,float2 dy){
+    // Upper bound on projected pixel width, also for grazing/oblique views.
+    return sqrt(dot(dx,dx)+dot(dy,dy));
+}
+float2 terrainRotate(float2 p){
+    return float2(.8*p.x-.6*p.y,.6*p.x+.8*p.y);
+}
+float terrainFbm(float2 p,float footprint){
+    float2 q=terrainRotate(p)*.48+float2(19.4,-32.7);
+    float width=footprint*.48;
+    float amplitude=.55;
+    float result=0;
+    [unroll] for(int octave=0;octave<5;++octave){
+        float weight=terrainBandwidth(width);
+        [branch] if(weight>0.0)result+=amplitude*weight*terrainNoise(q).x;
+        q=terrainRotate(q)*2.03+float2(37.1,11.7);
+        width*=2.03;
+        amplitude*=.5;
+    }
+    // Keep amplitudes fixed: distant terrain converges to the base colour,
+    // rather than amplifying the remaining low-frequency octaves.
+    return result;
+}
+float terrainMeadow(float2 p,float2 dpdx,float2 dpdy,float distanceToEye){
+    // A small distance-based floor complements the actual pixel derivatives.
+    float footprint=max(terrainFootprint(dpdx,dpdy),distanceToEye*.0015);
+    const float warpFrequency=.24;
+    const float warpAmplitude=1.65;
+    float warpWeight=terrainBandwidth(footprint*warpFrequency);
+    [branch] if(warpWeight>0.0){
+        float3 wx=terrainNoise(p*warpFrequency+float2(13.7,-27.4));
+        float3 wz=terrainNoise(p*warpFrequency+float2(-61.3,47.2));
+        float strength=warpAmplitude*warpWeight;
+        p+=strength*float2(wx.x,wz.x);
+        // Chain rule: use the local warped footprint, without taking screen
+        // derivatives in a divergent material branch. Never sharpen due to warp.
+        float2 wxGrad=wx.yz*(strength*warpFrequency);
+        float2 wzGrad=wz.yz*(strength*warpFrequency);
+        float2 warpedDx=dpdx+float2(dot(wxGrad,dpdx),dot(wzGrad,dpdx));
+        float2 warpedDy=dpdy+float2(dot(wxGrad,dpdy),dot(wzGrad,dpdy));
+        footprint=max(footprint,terrainFootprint(warpedDx,warpedDy));
+    }
+    return terrainFbm(p,footprint);
 }
 float4 PSMain(VSOutput i):SV_Target0 {
+    // Derivatives must be evaluated before any material-dependent branch or
+    // early return. World position stays perspective-correct; material is flat.
+    float2 terrainDx=ddx_fine(i.surface.xz);
+    float2 terrainDy=ddy_fine(i.surface.xz);
     if(i.alpha<.99)return float4(i.color,i.alpha);
     if(dot(i.normal,i.normal)<0.001)return float4(i.color,1);
     float3 light=normalize(sunDirection.xyz);
     float3 normalWS=normalize(i.normal);
-    float shadow=(i.surface.w==-1 || fmod(sunDirection.w,2.0)>.5) ? 1.0 : saturate(sampleSunShadow(i.shadowPos,normalWS,light));
+    float shadow=(i.material==-1 || fmod(sunDirection.w,2.0)>.5) ? 1.0 : saturate(sampleSunShadow(i.shadowPos,normalWS,light));
     float sunDiffuse=saturate(dot(normalWS,light))*shadow;
     float skyFill=0.38+0.10*saturate(normalWS.y);
     float3 sunTint=float3(1.0,0.94,0.84);
     float3 albedo=i.color;
-    if(i.surface.w==-2 && sunDirection.w<1.5){
-        float2 p=i.surface.xz;
-        // Smooth world-space colour variation without high-frequency hash noise
-        // or screen-space derivatives inside a material-dependent branch.
-        float broad=.5+.23*sin(p.x*.72+p.y*.39)+.17*sin(p.y*.91-p.x*.47);
-        float medium=.5+.25*sin(p.x*1.7+p.y*1.1)*cos(p.y*1.45-p.x*.8);
-        float3 meadow=lerp(float3(.105,.28,.055),float3(.39,.55,.12),saturate(broad*.8+medium*.2));
-        meadow*=.90+.20*medium;
+    if(i.material==-2 && sunDirection.w<1.5){
+        float terrainVariation=terrainMeadow(i.surface.xz,terrainDx,terrainDy,length(i.surface-viewer.xyz));
         float grass=smoothstep(.015,.12,i.color.g-i.color.r);
-        albedo=lerp(i.color*(.85+.30*medium),meadow,grass);
+        // Keep creek gravel, hill tint, and vegetation distinct. Limit contrast
+        // so low noise values never become nearly black grooves.
+        float3 variation=lerp(float3(.10,.085,.065),float3(.23,.32,.105),grass);
+        albedo=saturate(i.color+terrainVariation*variation);
     }
     float3 daylight=albedo*(skyFill+0.72*sunDiffuse)*sunTint;
-    float3 p=i.surface.xyz-houseOrigin.xyz;
-    if(i.surface.w==-1 || abs(p.x)>4.81 || p.z< -4.81 || p.z>6.56 || p.y>6.12)
+    float3 p=i.surface-houseOrigin.xyz;
+    if(i.material==-1 || abs(p.x)>4.81 || p.z< -4.81 || p.z>6.56 || p.y>6.12)
         return float4(saturate(daylight),1);
 
     float3 n=normalize(i.normal);
     float diffuse=saturate(dot(n,light))*shadow;
-    float3 viewRay=i.surface.xyz-viewer.xyz;
+    float3 viewRay=i.surface-viewer.xyz;
     float rayLength=max(length(viewRay),.001);
     viewRay/=rayLength;
     float illumination=0, haze=0;
@@ -326,7 +401,7 @@ float4 PSMain(VSOutput i):SV_Target0 {
     float3 warm=float3(1,.68,.34);
     float3 base=p.z>4.78 ? daylight : albedo*(.38+.19*diffuse);
     float3 lit=base+illumination*warm*(albedo+.055);
-    if(i.surface.w>.5)lit=float3(1,.91,.58);
+    if(i.material==1)lit=float3(1,.91,.58);
     return float4(saturate(lit+warm*haze),1);
 }
 )HLSL";

@@ -168,20 +168,16 @@ V terrainNormal(int x,int z){
     return {-dx/len,2.f/len,-dz/len};
 }
 void ground(){
-    // Continuous world-space colour field shared by adjacent terrain triangles.
-    auto noise=[](float x,float z){
-        return .5f+.22f*std::sin(x*.37f+z*.19f)+.16f*std::sin(z*.51f-x*.23f)
-                  +.08f*std::sin(x*1.31f+z*.83f)+.04f*std::cos(z*2.17f-x*1.63f);
-    };
+    // Stable base colours: all fine and broad surface variation is evaluated
+    // per pixel with filtered world-space noise, not on the terrain grid.
     auto vertex=[&](int x,int z){
         float cx=float(x),cz=float(z);
-        float k=std::clamp(noise(cx,cz),0.f,1.f);
         float hillShade=1.f+.035f*terrainProfile(cx,cz);
-        V tint{(.20f+.07f*k)*hillShade,(.43f+.12f*k)*hillShade,(.14f+.04f*k)*hillShade};
+        V tint{.235f*hillShade,.49f*hillShade,.16f*hillShade};
         float dist=std::abs(cx-creekCenter(cz));
         float bank=1.f-std::clamp((dist-1.25f)/(creekBankWidth(cz)-1.25f),0.f,1.f);
         bank=bank*bank*(3.f-2.f*bank);
-        V gravel{.36f+.10f*k,.32f+.09f*k,.24f+.07f*k};
+        V gravel{.41f,.365f,.275f};
         tint={tint.x*(1-bank)+gravel.x*bank,tint.y*(1-bank)+gravel.y*bank,tint.z*(1-bank)+gravel.z*bank};
         sceneVertices.push_back({terrainVertex(x,z),terrainNormal(x,z),tint,.125f});
     };
@@ -468,6 +464,22 @@ unsigned grassHash(unsigned n){
     n^=n>>16;n*=0x7feb352du;n^=n>>15;n*=0x846ca68bu;n^=n>>16;
     return n;
 }
+// Same signed lattice/gradient scheme as the ground shader, evaluated only
+// during mesh generation for irregular grass-cluster density.
+float grassDensityNoise(float x,float z){
+    int ix=int(std::floor(x)),iz=int(std::floor(z));
+    float fx=x-float(ix),fz=z-float(iz);
+    auto fade=[](float t){return t*t*t*(t*(t*6.f-15.f)+10.f);};
+    auto gradient=[&](int dx,int dz){
+        unsigned h=grassHash(unsigned(ix+dx)*0x9e3779b9u^unsigned(iz+dz)*0x85ebca6bu);
+        float gx=float(h&65535u)*(2.f/65535.f)-1.f;
+        float gz=float(h>>16)*(2.f/65535.f)-1.f;
+        return (gx*(fx-dx)+gz*(fz-dz))/std::sqrt(std::max(gx*gx+gz*gz,1e-8f));
+    };
+    float a=gradient(0,0),b=gradient(1,0),c=gradient(0,1),d=gradient(1,1);
+    float u=fade(fx),v=fade(fz);
+    return (a+(b-a)*u)*(1.f-v)+(c+(d-c)*u)*v;
+}
 float grassRandom(unsigned& seed){
     seed=grassHash(seed+0x9e3779b9u);
     return float(seed&0xffffffu)/16777216.f;
@@ -502,12 +514,16 @@ void drawGrass(){
         unsigned seed=grassHash(unsigned(ix+1)*73856093u^unsigned(iz+1)*19349663u);
         float x=-groundHalfExtent+.5f+(ix+.12f+.76f*grassRandom(seed))*spacing;
         float z=-groundHalfExtent+.5f+(iz+.12f+.76f*grassRandom(seed))*spacing;
-        // A broad patch pattern, not a visible planting grid.
-        float patch=.5f+.25f*std::sin(x*.38f+z*.19f)+.25f*std::sin(z*.42f-x*.17f);
+        // Irregular, non-periodic density patches; retain the existing jitter,
+        // grass geometry and bend animation.
+        float patch=std::clamp(.5f+.75f*grassDensityNoise(x*.24f+13.7f,z*.24f-27.4f)
+                               +.28f*grassDensityNoise((.8f*x-.6f*z)*.51f+37.1f,
+                                                       (.6f*x+.8f*z)*.51f+11.7f),0.f,1.f);
         float slope=std::abs(terrainHeight(x+.45f,z)-terrainHeight(x-.45f,z))+
                     std::abs(terrainHeight(x,z+.45f)-terrainHeight(x,z-.45f));
         float density=(.25f+.46f*patch)*(1.f-.55f*std::clamp(slope,0.f,1.f));
-        if(std::abs(x)<24.f&&std::abs(z)<25.f)density+=.13f;
+        float local=1.f-std::clamp((std::sqrt((x/24.f)*(x/24.f)+(z/25.f)*(z/25.f))-.7f)/.55f,0.f,1.f);
+        density+=.13f*local*local*(3.f-2.f*local);
         if(grassRandom(seed)>density||!grassPlaceable(x,z))continue;
         float clusterScale=.78f+.50f*grassRandom(seed);
         int blades=4+int(grassRandom(seed)*3.f);
