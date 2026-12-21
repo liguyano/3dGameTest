@@ -11,6 +11,42 @@ V cross(V a,V b){return {a.y*b.z-a.z*b.y,a.z*b.x-a.x*b.z,a.x*b.y-a.y*b.x};}
 // Mesh builder: generates world-space triangle vertices once at startup.
 struct Vertex { V pos,normal,color; float part=0; };
 struct Transform { V t{0,0,0},s{1,1,1}; };
+
+// Shadow-only low-poly humanoid proxy. It is rendered exclusively in the sun
+// depth pass, so first-person visuals remain unchanged.
+void appendShadowBox(std::vector<Vertex>& out,V center,V half,float part){
+    V p[8]={
+        {center.x-half.x,center.y-half.y,center.z-half.z},
+        {center.x+half.x,center.y-half.y,center.z-half.z},
+        {center.x+half.x,center.y+half.y,center.z-half.z},
+        {center.x-half.x,center.y+half.y,center.z-half.z},
+        {center.x-half.x,center.y-half.y,center.z+half.z},
+        {center.x+half.x,center.y-half.y,center.z+half.z},
+        {center.x+half.x,center.y+half.y,center.z+half.z},
+        {center.x-half.x,center.y+half.y,center.z+half.z}
+    };
+    const int faces[6][6]={
+        {0,3,2,0,2,1},{4,5,6,4,6,7},{0,4,7,0,7,3},
+        {1,2,6,1,6,5},{0,1,5,0,5,4},{3,7,6,3,6,2}
+    };
+    for(const auto& face:faces){
+        V a=p[face[0]],b=p[face[1]],d=p[face[2]];
+        V n=cross(sub(b,a),sub(d,a));
+        float len=std::sqrt(n.x*n.x+n.y*n.y+n.z*n.z);
+        if(len<1e-6f)continue;
+        n={n.x/len,n.y/len,n.z/len};
+        for(int k:face)out.push_back({p[k],n,{.2f,.2f,.2f},part});
+    }
+}
+void appendPlayerShadowProxy(std::vector<Vertex>& out){
+    appendShadowBox(out,{0,1.02f,0},{.24f,.37f,.14f},30.f); // torso
+    appendShadowBox(out,{0,1.62f,0},{.16f,.16f,.16f},30.f); // head
+    appendShadowBox(out,{-.12f,.48f,0},{.095f,.48f,.105f},31.f);
+    appendShadowBox(out,{ .12f,.48f,0},{.095f,.48f,.105f},32.f);
+    appendShadowBox(out,{-.31f,1.03f,0},{.085f,.34f,.09f},33.f);
+    appendShadowBox(out,{ .31f,1.03f,0},{.085f,.34f,.09f},34.f);
+}
+
 std::vector<Vertex> sceneVertices;
 std::vector<Transform> transformStack;
 Transform transform;
@@ -1045,6 +1081,9 @@ int main(int,char**){
         }
     }
     Uint32 flashCount=Uint32(sceneVertices.size())-flashStart;
+    Uint32 playerShadowStart=Uint32(sceneVertices.size());
+    appendPlayerShadowProxy(sceneVertices);
+    Uint32 playerShadowCount=Uint32(sceneVertices.size())-playerShadowStart;
     auto* w=SDL_CreateWindow("3dGameTest | SDL_GPU",1280,720,SDL_WINDOW_RESIZABLE|SDL_WINDOW_HIGH_PIXEL_DENSITY);
     if(!w){SDL_Log("%s",SDL_GetError());SDL_Quit();return 1;}
     GpuRenderer renderer;
@@ -1320,7 +1359,7 @@ int main(int,char**){
         bool showSword=!inventory.open&&inventory.swordEquipped()&&swordCount>0;
         bool grassTouching=!fly&&grounded&&std::abs(pos.y-eye-terrainHeight(pos.x,pos.z))<.23f;
         grassInteraction.update(pos,animalDt,grassTouching);
-        if(!renderer.render(pos,yaw,pitch,wire,terrainCount,staticCount,doorCount,doorOpen,sheepStart,sheepCount,legStart,legCount,actualX,actualYaw,gait,uiMesh,swordStart,showSword?swordCount:0,swingTime/swingDuration,attackType,zombieX,zombieZ,zombieYaw,std::sin(zombiePhase)*zombieGait,rifleStart,showRifle?rifleCount:0,flashStart,showRifle&&shotEffect>.12f?flashCount:0,shotEffect/.18f,reloadTime>0?std::sin(pi*reloadTime/1.2f):0.f,sheepTime,grassInteraction.contacts)){
+        if(!renderer.render(pos,yaw,pitch,wire,terrainCount,staticCount,doorCount,doorOpen,sheepStart,sheepCount,playerShadowStart,playerShadowCount,legStart,legCount,actualX,actualYaw,gait,uiMesh,swordStart,showSword?swordCount:0,swingTime/swingDuration,attackType,zombieX,zombieZ,zombieYaw,std::sin(zombiePhase)*zombieGait,rifleStart,showRifle?rifleCount:0,flashStart,showRifle&&shotEffect>.12f?flashCount:0,shotEffect/.18f,reloadTime>0?std::sin(pi*reloadTime/1.2f):0.f,sheepTime,grassInteraction.contacts)){
             SDL_Log("SDL_GPU rendering failed: %s",SDL_GetError());running=false;
         }
     }
