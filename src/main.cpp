@@ -82,6 +82,12 @@ constexpr TerrainHill terrainHills[]={
     {0.f,-36.f,15.f,11.f,4.5f},
     {-21.f,0.f,10.f,8.f,2.7f}
 };
+// The stream meanders north-south through the western valley.
+constexpr float creekWaterY=-.13f;
+float creekCenter(float z){
+    return -16.5f+2.1f*std::sin(z*.12f)+std::sin(z*.23f+.5f);
+}
+float creekBankWidth(float z){return 3.8f+.25f*std::sin(z*.18f);}
 float terrainProfile(float x,float z){
     float y=0.f;
     for(const auto& hill:terrainHills){
@@ -92,7 +98,12 @@ float terrainProfile(float x,float z){
             y+=hill.height*t*t;
         }
     }
-    return y;
+    // Carve a shallow, smoothly sloping bed into the original hills.
+    float d=std::abs(x-creekCenter(z));
+    float t=std::clamp((d-1.0f)/(creekBankWidth(z)-1.0f),0.f,1.f);
+    float blend=t*t*(3.f-2.f*t);
+    float bed=-.63f+.06f*std::sin(z*.30f);
+    return bed*(1.f-blend)+y*blend;
 }
 V terrainVertex(int x,int z){
     return {float(x),terrainProfile(float(x),float(z)),float(z)};
@@ -130,6 +141,12 @@ void ground(){
         float k=float(h%100)/100.f;
         float hillShade=1.f+.035f*terrainProfile(x+.5f,z+.5f);
         V tint{(.20f+.07f*k)*hillShade,(.43f+.12f*k)*hillShade,(.14f+.04f*k)*hillShade};
+        // Gravel and damp earth gradually replace grass near the waterline.
+        float cx=x+.5f,cz=z+.5f;
+        float dist=std::abs(cx-creekCenter(cz));
+        float bank=1.f-std::clamp((dist-1.25f)/(creekBankWidth(cz)-1.25f),0.f,1.f);
+        V gravel{.36f+.10f*k,.32f+.09f*k,.24f+.07f*k};
+        tint={tint.x*(1-bank)+gravel.x*bank,tint.y*(1-bank)+gravel.y*bank,tint.z*(1-bank)+gravel.z*bank};
         vertex(x,z,tint);vertex(x,z+1,tint);vertex(x+1,z+1,tint);
         vertex(x,z,tint);vertex(x+1,z+1,tint);vertex(x+1,z,tint);
     }
@@ -322,6 +339,90 @@ void drawShrine(){
     }
 }
 
+
+// Water is submitted with the transparent world meshes after the opaque bed,
+// so submerged stones remain visible and the terrain naturally masks the banks.
+void bakeCreekWater(){
+    for(int start=-groundHalfExtent;start<groundHalfExtent;start+=4){
+        Uint32 first=Uint32(sceneVertices.size());
+        float end=std::min(float(start+4),float(groundHalfExtent));
+        for(float z=float(start);z<end;z+=.5f){
+            float next=std::min(end,z+.5f);
+            // Cover the whole carved channel; opaque banks depth-clip the excess.
+            for(int lane=0;lane<14;++lane){
+                float u=-1.f+2.f*lane/14.f,v=-1.f+2.f*(lane+1)/14.f;
+                auto p=[](float z,float u){
+                    return V{creekCenter(z)+u*(creekBankWidth(z)+.8f),creekWaterY,z};
+                };
+                float edge=std::abs((u+v)*.5f);
+                meshColor(.10f+.07f*edge,.44f+.12f*edge,.53f+.13f*edge);
+                quad(p(z,u),p(next,u),p(next,v),p(z,v));
+            }
+        }
+        for(Uint32 i=first;i<sceneVertices.size();++i) sceneVertices[i].part=7.f;
+        float mid=(start+end)*.5f;
+        glassRanges.push_back({first,Uint32(sceneVertices.size())-first,{creekCenter(mid),creekWaterY,mid}});
+    }
+}
+void drawCreekScenery(){
+    // Small irregular stones and tufts of reeds follow the banks.
+    for(int i=0;i<64;++i){
+        float z=-47.f+i*1.48f;
+        if(z>5.5f&&z<12.5f)continue; // Keep the bridge approaches clear.
+        float side=i%2?1.f:-1.f;
+        float x=creekCenter(z)+side*(1.6f+.25f*float((i*7)%5)+.13f*float((i*11)%9));
+        float y=terrainHeight(x,z);
+        float size=.15f+.045f*float((i*13)%6);
+        float shade=.36f+.045f*float((i*17)%5);
+        V top{x+.04f,y+size*.90f,z-.03f};
+        V bottom{x,y-size*.15f,z};
+        V ring[6];
+        for(int j=0;j<6;++j){
+            float a=2*pi*j/6.f;
+            ring[j]={x+size*std::cos(a),y+size*.25f,z+size*.78f*std::sin(a)};
+        }
+        for(int j=0;j<6;++j){
+            meshColor(shade,shade*.99f,shade*.91f);
+            tri(ring[j],top,ring[(j+1)%6]);
+            tri(ring[j],ring[(j+1)%6],bottom);
+        }
+        float gx=creekCenter(z)+side*(creekBankWidth(z)-.45f);
+        float gy=terrainHeight(gx,z);
+        if(gy<creekWaterY-.03f)continue;
+        for(int blade=0;blade<5;++blade){
+            float bx=gx+.11f*std::sin(blade*2.1f),bz=z+.12f*std::cos(blade*1.3f);
+            float by=terrainHeight(bx,bz),height=.34f+.095f*float((i+blade)%4);
+            meshColor(.23f,.46f+.035f*(blade%3),.13f);
+            tri({bx-.045f,by,bz},{bx+.045f,by,bz},{bx+.12f*std::sin(float(blade)),by+height,bz+.13f});
+            tri({bx,by,bz-.04f},{bx,by,bz+.04f},{bx-.13f,by+height*.9f,bz});
+        }
+    }
+    // A little wooden footbridge, low enough for the existing walking step logic.
+    float cx=creekCenter(9.f),z=8.1f;
+    auto bridgeBlock=[&](float x,float y,float zz,float w,float h,float d,V col,bool solid){
+        Block b{x,y,zz,w,h,d,col.x,col.y,col.z,solid};
+        boxDraw(b);
+        if(solid)house.push_back(b);
+    };
+    const V woodColor{.42f,.25f,.12f},rail{.26f,.15f,.075f};
+    bridgeBlock(cx-4.45f,-.04f,z,.75f,.14f,1.8f,woodColor,true);
+    bridgeBlock(cx+3.70f,-.04f,z,.75f,.14f,1.8f,woodColor,true);
+    bridgeBlock(cx-3.70f,.10f,z,7.4f,.14f,1.8f,woodColor,true);
+    for(int i=0;i<25;++i){
+        float x=cx-3.69f+i*7.38f/25.f;
+        bridgeBlock(x,.24f,z+.025f,7.38f/25.f-.012f,.009f,1.75f,
+                    i%2?V{.51f,.33f,.17f}:V{.46f,.29f,.15f},false);
+    }
+    for(float zz:{z-.04f,z+1.73f}){
+        for(float offset:{-3.45f,-1.72f,0.f,1.72f,3.45f}){
+            float x=cx+offset;
+            float bottom=std::min(terrainHeight(x+.08f,zz+.08f),.10f);
+            bridgeBlock(x,bottom,zz,.16f,.85f-bottom,.16f,rail,true);
+        }
+        bridgeBlock(cx-3.62f,.77f,zz,7.24f,.11f,.16f,rail,true);
+    }
+}
+
 // Low-poly trees: tapered branching trunks and irregular faceted leaf clusters.
 V plus(V a,V b){return {a.x+b.x,a.y+b.y,a.z+b.z};}
 V times(V a,float s){return {a.x*s,a.y*s,a.z*s};}
@@ -489,7 +590,7 @@ void drawTrees(){
     makeTree(18,-5,1.0f,61);
     makeTree(3,-13,1.1f,73);
     makeTree(-10,-5,.95f,97);
-    makeTree(-13,13,1.2f,113);
+    makeTree(-9.5f,13,1.2f,113); // Keep this tree on the dry east bank.
     // Frame the expanded meadow and shrine without blocking the approach.
     makeTree(3,25,1.15f,131);
     makeTree(17,26,1.18f,151);
@@ -703,6 +804,7 @@ int main(int,char**){
     house.insert(house.end(),furnitureColliders.begin(),furnitureColliders.end());
     drawTrees();
     drawShrine();
+    drawCreekScenery();
     makeCow(-3.5f,-5.5f);
     // Resolve assets relative to the executable, then the current directory.
     std::string modelPath=std::string(SDL_GetBasePath()?SDL_GetBasePath():"")+"assets/models/medieval_cart.glb";
@@ -747,6 +849,7 @@ int main(int,char**){
     Uint32 doorCount=Uint32(sceneVertices.size())-staticCount;
     for(size_t i=staticCount;i<sceneVertices.size();++i)sceneVertices[i].part=20;
     bakeGlass();
+    bakeCreekWater();
     Uint32 swordStart=Uint32(sceneVertices.size());
     std::string swordPath=std::string(SDL_GetBasePath()?SDL_GetBasePath():"")+"assets/models/medieval_sword.glb";
     if(!loadGLB(swordPath.c_str(),0,0,0,1,false))
@@ -998,7 +1101,7 @@ int main(int,char**){
         const auto& uiMesh=inventory.draw(uiW,uiH,rounds,reserve,reloadTime>0,hitEffect>0);
         bool showRifle=!inventory.open&&inventory.rifleEquipped()&&rifleCount>0;
         bool showSword=!inventory.open&&inventory.swordEquipped()&&swordCount>0;
-        if(!renderer.render(pos,yaw,pitch,wire,terrainCount,staticCount,doorCount,doorOpen,sheepStart,sheepCount,legStart,legCount,actualX,actualYaw,gait,uiMesh,swordStart,showSword?swordCount:0,swingTime/swingDuration,attackType,zombieX,zombieZ,zombieYaw,std::sin(zombiePhase)*zombieGait,rifleStart,showRifle?rifleCount:0,flashStart,showRifle&&shotEffect>.12f?flashCount:0,shotEffect/.18f,reloadTime>0?std::sin(pi*reloadTime/1.2f):0.f)){
+        if(!renderer.render(pos,yaw,pitch,wire,terrainCount,staticCount,doorCount,doorOpen,sheepStart,sheepCount,legStart,legCount,actualX,actualYaw,gait,uiMesh,swordStart,showSword?swordCount:0,swingTime/swingDuration,attackType,zombieX,zombieZ,zombieYaw,std::sin(zombiePhase)*zombieGait,rifleStart,showRifle?rifleCount:0,flashStart,showRifle&&shotEffect>.12f?flashCount:0,shotEffect/.18f,reloadTime>0?std::sin(pi*reloadTime/1.2f):0.f,sheepTime)){
             SDL_Log("SDL_GPU rendering failed: %s",SDL_GetError());running=false;
         }
     }

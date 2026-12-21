@@ -20,7 +20,7 @@ cbuffer Camera : register(b0, space1) {
     float4 joint; // local pivot x,y,z, swing angle
     float4 weapon; // attack phase, attack type, reserved
     float4 zombie; // x,z,yaw,gait
-    float4 rifle; // cosmetic animation, reload animation, flash, reserved
+    float4 rifle; // cosmetic animation, reload animation, flash, water time
 };
 struct VSInput { float3 pos:TEXCOORD0; float3 normal:TEXCOORD1; float3 color:TEXCOORD2; float part:TEXCOORD3; };
 struct VSOutput { float4 pos:SV_Position; float3 normal:TEXCOORD0; float3 color:TEXCOORD1; float alpha:TEXCOORD2; };
@@ -88,7 +88,10 @@ VSOutput VSMain(VSInput i) {
     else if(i.part<-.5){
         o.pos=float4(i.pos.xy,0,1);o.normal=float3(0,0,0);o.color=i.color;return o;
     }
-    if(i.part>19.5){
+    if(i.part==7.f){
+        // Translucent creek, lit by moving ripples without displacing the shoreline.
+        o.alpha=.72;
+    }else if(i.part>19.5){
         float s=sin(weapon.z),c=cos(weapon.z);
         worldPos=float3(9.05+c*i.pos.x+s*i.pos.z,.12+i.pos.y,-2.20-s*i.pos.x+c*i.pos.z);
         normal=float3(c*normal.x+s*normal.z,normal.y,-s*normal.x+c*normal.z);
@@ -129,6 +132,12 @@ VSOutput VSMain(VSInput i) {
                  z*projection.z+projection.w,z);
     o.normal=normal;
     o.color=i.color;
+    if(i.part==7.f){
+        float wave=sin(i.pos.z*3.4-i.pos.x*1.2-rifle.w*2.7);
+        float ripple=sin(i.pos.z*6.1+i.pos.x*2.3-rifle.w*4.0);
+        float shine=pow(saturate(wave*.5+.5),6.0)*(.5+.5*ripple);
+        o.color=saturate(i.color+float3(.20,.29,.30)*shine);
+    }
     return o;
 }
 float4 PSMain(VSOutput i):SV_Target0 {
@@ -375,7 +384,7 @@ public:
         bulletHoleVertexCount=Uint32(mesh.size());
         return true;
     }
-    bool render(V pos,float yaw,float pitch,bool wire,Uint32 groundCount,Uint32 staticCount,Uint32 doorCount,bool open,Uint32 sheepStart,Uint32 sheepCount,const Uint32* legStart,const Uint32* legCount,float sheepX,float sheepYaw,float gait,const std::vector<Vertex>& ui,Uint32 swordStart,Uint32 swordCount,float swingPhase,int attackType,float zx,float zz,float zy,float zg,Uint32 rifleStart,Uint32 rifleCount,Uint32 flashStart,Uint32 flashCount,float kick,float reloadPose){
+    bool render(V pos,float yaw,float pitch,bool wire,Uint32 groundCount,Uint32 staticCount,Uint32 doorCount,bool open,Uint32 sheepStart,Uint32 sheepCount,const Uint32* legStart,const Uint32* legCount,float sheepX,float sheepYaw,float gait,const std::vector<Vertex>& ui,Uint32 swordStart,Uint32 swordCount,float swingPhase,int attackType,float zx,float zz,float zy,float zg,Uint32 rifleStart,Uint32 rifleCount,Uint32 flashStart,Uint32 flashCount,float kick,float reloadPose,float waterTime){
         auto* cmd=SDL_AcquireGPUCommandBuffer(device);
         if(!cmd)return false;
         SDL_GPUTexture* back=nullptr;Uint32 w=0,h=0;
@@ -401,7 +410,7 @@ public:
         float scale=1/std::tan(60.f*pi/360.f);
         float camera[40]={pos.x,pos.y,pos.z,0,cy,0,sy,0,
             -sy*sp,cp,cy*sp,0,sy*cp,sp,-cy*cp,0,
-            scale*float(h)/float(w),scale,f/(f-n),-n*f/(f-n),sheepX,3.5f,sheepYaw,1,0,0,0,gait,swingPhase,float(attackType),doorAngle,0,zx,zz,zy,zg,kick,reloadPose,flashCount?1.f:0.f,0};
+            scale*float(h)/float(w),scale,f/(f-n),-n*f/(f-n),sheepX,3.5f,sheepYaw,1,0,0,0,gait,swingPhase,float(attackType),doorAngle,0,zx,zz,zy,zg,kick,reloadPose,flashCount?1.f:0.f,waterTime};
         SDL_GPUColorTargetInfo color{};color.texture=back;
         color.clear_color={.53f,.78f,.95f,1};color.load_op=SDL_GPU_LOADOP_CLEAR;color.store_op=SDL_GPU_STOREOP_STORE;
         SDL_GPUDepthStencilTargetInfo d{};d.texture=depth;d.clear_depth=1;
