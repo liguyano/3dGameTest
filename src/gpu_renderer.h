@@ -465,6 +465,7 @@ class GpuRenderer {
         depth=next;depthWidth=w;depthHeight=h;return true;
     }
 public:
+    bool sunShadows=true, grassTexture=true;
     GpuRenderer()=default;
     GpuRenderer(const GpuRenderer&)=delete;
     GpuRenderer& operator=(const GpuRenderer&)=delete;
@@ -695,7 +696,7 @@ public:
             l[0]=houseLamps[i].x;l[1]=houseLamps[i].y+.29f;l[2]=houseLamps[i].z;
             l[3]=l[2]>4.78f?1.35f:2.65f;
         }
-        lighting[10][0]=sun.x;lighting[10][1]=sun.y;lighting[10][2]=sun.z;lighting[10][3]=(SDL_GetKeyboardState(nullptr)[SDL_SCANCODE_F8]?1.f:0.f)+(SDL_GetKeyboardState(nullptr)[SDL_SCANCODE_F9]?2.f:0.f);
+        lighting[10][0]=sun.x;lighting[10][1]=sun.y;lighting[10][2]=sun.z;lighting[10][3]=(sunShadows?0.f:1.f)+(grassTexture?0.f:2.f);
         // Select nearby opaque collision proxies for each lamp. All coordinates
         // are house-local, matching the existing indoor lighting shader.
         for(int k=0;k<8;++k){
