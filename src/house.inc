@@ -301,7 +301,17 @@ void buildHouse(){
     stone(5.68f,1.59f,4.41f,.86f,.17f,.86f,false);
 }
 void drawHouse(){
-    for(const auto& b:house)if(!b.glass)boxDraw(b);
+    // Give overlapping facade surfaces a deterministic depth separation.
+    // Collision geometry remains unchanged.
+    for(size_t i=0;i<house.size();++i){
+        Block b=house[i];
+        if(b.glass)continue;
+        if(b.z>=HZ+4.55f&&b.z<=HZ+5.15f){
+            float inset=.0015f+float(i%17)*.00035f;
+            if(b.d>.025f){b.z+=inset;b.d-=2*inset;}
+        }
+        boxDraw(b);
+    }
     meshPush();meshTranslate(HX,0,HZ);
 
     // White plaster gables with exposed dark timber braces.
