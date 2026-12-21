@@ -30,17 +30,27 @@ cbuffer Camera : register(b0, space1) {
     float4 rifle; // cosmetic animation, reload animation, flash, environment time
     float4 grassContacts[8]; // x,z,terrain height, remaining pressure
 };
+cbuffer ShadowMatrices : register(b1, space1) {
+    float4 shadowCenter;
+    float4 shadowRight;
+    float4 shadowUp;
+    float4 shadowForward;
+    float4 shadowParams; // inverse radius, inverse depth range, bias, texel size
+};
+Texture2D<float> shadowMap : register(t0, space2);
+SamplerState shadowSampler : register(s0, space2);
 cbuffer Lighting : register(b0, space3) {
     float4 houseOrigin;
     float4 viewer;
     float4 lamps[8]; // local centre and strength
 };
 struct VSInput { float3 pos:TEXCOORD0; float3 normal:TEXCOORD1; float3 color:TEXCOORD2; float part:TEXCOORD3; };
-struct VSOutput { float4 pos:SV_Position; float3 normal:TEXCOORD0; float3 color:TEXCOORD1; float alpha:TEXCOORD2; float4 surface:TEXCOORD3; };
+struct VSOutput { float4 pos:SV_Position; float3 normal:TEXCOORD0; float3 color:TEXCOORD1; float alpha:TEXCOORD2; float4 surface:TEXCOORD3; float4 shadowPos:TEXCOORD4; };
 VSOutput VSMain(VSInput i) {
     VSOutput o;
     o.alpha=1;
     o.surface=float4(0,0,0,-1);
+    o.shadowPos=float4(0,0,1,1);
     float3 worldPos=i.pos;
     float3 normal=i.normal;
     if(i.part<-3.5){
@@ -171,7 +181,11 @@ VSOutput VSMain(VSInput i) {
     float z=dot(p,forwardAxis.xyz);
     o.pos=float4(dot(p,rightAxis.xyz)*projection.x,
                  dot(p,upAxis.xyz)*projection.y,
-                 z*projection.z+projection.w,z);
+                 z*projection.z+projection.w,projection.w>0 ? 1 : z);
+    float3 shadowRel=worldPos-shadowCenter.xyz;
+    o.shadowPos=float4(dot(shadowRel,shadowRight.xyz)*shadowParams.x,
+                       dot(shadowRel,shadowUp.xyz)*shadowParams.x,
+                       dot(shadowRel,shadowForward.xyz)*shadowParams.y+.5,1);
     o.normal=normal;
     o.color=i.color;
     if(i.part==7.f){
@@ -196,14 +210,28 @@ float roomLight(float3 p,float3 l){
     if((p.z>4.78)!=(l.z>4.78) || (p.y>3.02)!=(l.y>3.02))amount=0;
     return amount;
 }
+void ShadowPSMain(VSOutput i) { }
+float sampleSunShadow(float4 shadowPos) {
+    float3 q=shadowPos.xyz;
+    if(q.x < -1 || q.x > 1 || q.y < -1 || q.y > 1 || q.z < 0 || q.z > 1) return 1;
+    float2 uv=float2(q.x*.5+.5,.5-q.y*.5);
+    float sum=0;
+    [unroll] for(int y=-1;y<=1;y++) {
+        [unroll] for(int x=-1;x<=1;x++) {
+            float2 offset=float2((float)x,(float)y)*(1.0/2048.0);
+            float stored=shadowMap.SampleLevel(shadowSampler,uv+offset,0);
+            sum += (q.z-0.0015 <= stored) ? 1.0 : 0.0;
+        }
+    }
+    return sum/9.0;
+}
 float4 PSMain(VSOutput i):SV_Target0 {
     if(i.alpha<.99)return float4(i.color,i.alpha);
     if(dot(i.normal,i.normal)<0.001)return float4(i.color,1);
-    // Lightweight directional sunlight. Keep this shader path simple and
-    // compatible with the Direct3D 12 pipeline used by SDL_GPU.
-    float3 light=normalize(float3(-0.48,0.82,0.42));
+    float3 light=normalize(-shadowForward.xyz);
     float3 normalWS=normalize(i.normal);
-    float sunDiffuse=saturate(dot(normalWS,light));
+    float shadow=saturate(sampleSunShadow(i.shadowPos));
+    float sunDiffuse=saturate(dot(normalWS,light))*shadow;
     float skyFill=0.38+0.10*saturate(normalWS.y);
     float3 sunTint=float3(1.0,0.94,0.84);
     float3 daylight=i.color*(skyFill+0.72*sunDiffuse)*sunTint;
@@ -212,7 +240,7 @@ float4 PSMain(VSOutput i):SV_Target0 {
         return float4(saturate(daylight),1);
 
     float3 n=normalize(i.normal);
-    float diffuse=saturate(dot(n,light));
+    float diffuse=saturate(dot(n,light))*shadow;
     float3 viewRay=i.surface.xyz-viewer.xyz;
     float rayLength=max(length(viewRay),.001);
     viewRay/=rayLength;
@@ -256,17 +284,21 @@ class GpuRenderer {
     SDL_GPUGraphicsPipeline* glassPipeline=nullptr;
     static constexpr Uint32 uiCapacity=120000*sizeof(Vertex);
     SDL_GPUTexture* depth=nullptr;
+    SDL_GPUTexture* shadowMapTexture=nullptr;
+    SDL_GPUSampler* shadowSamplerObject=nullptr;
+    SDL_GPUGraphicsPipeline* shadowPipeline=nullptr;
     SDL_GPUGraphicsPipeline* solid=nullptr;
     SDL_GPUGraphicsPipeline* lines=nullptr;
     Uint32 depthWidth=0,depthHeight=0;
     bool claimed=false;
     SDL_GPUTextureFormat depthFormat=SDL_GPU_TEXTUREFORMAT_D32_FLOAT;
-    SDL_GPUShader* compile(SDL_SharedObject* dll,bool vertex){
+    SDL_GPUShader* compile(SDL_SharedObject* dll,bool vertex,const char* customEntry=nullptr,bool shadowFragment=false){
         auto compiler=reinterpret_cast<decltype(&D3DCompile)>(SDL_LoadFunction(dll,"D3DCompile"));
         if(!compiler){SDL_Log("D3DCompile not found: %s",SDL_GetError());return nullptr;}
         ID3DBlob *bytecode=nullptr,*errors=nullptr;
+        const char* entry=customEntry?customEntry:(vertex?"VSMain":"PSMain");
         HRESULT hr=compiler(shaderSource,std::strlen(shaderSource),"scene.hlsl",nullptr,nullptr,
-            vertex?"VSMain":"PSMain",vertex?"vs_5_1":"ps_5_1",
+            entry,vertex?"vs_5_1":"ps_5_1",
             D3DCOMPILE_ENABLE_STRICTNESS|D3DCOMPILE_OPTIMIZATION_LEVEL3,0,&bytecode,&errors);
         if(errors){
             SDL_Log("HLSL: %.*s",int(errors->GetBufferSize()),static_cast<const char*>(errors->GetBufferPointer()));
@@ -280,13 +312,34 @@ class GpuRenderer {
         SDL_GPUShaderCreateInfo info{};
         info.code=static_cast<const Uint8*>(bytecode->GetBufferPointer());
         info.code_size=bytecode->GetBufferSize();
-        info.entrypoint=vertex?"VSMain":"PSMain";
+        info.entrypoint=entry;
         info.format=SDL_GPU_SHADERFORMAT_DXBC;
         info.stage=vertex?SDL_GPU_SHADERSTAGE_VERTEX:SDL_GPU_SHADERSTAGE_FRAGMENT;
-        info.num_uniform_buffers=1;
+        info.num_uniform_buffers=vertex?2:(shadowFragment?0:1);
+        info.num_samplers=(!vertex&&!shadowFragment)?1:0;
         SDL_GPUShader* shader=SDL_CreateGPUShader(device,&info);
         bytecode->Release();
         return shader;
+    }
+    SDL_GPUGraphicsPipeline* makeShadowPipeline(SDL_GPUShader* vs,SDL_GPUShader* ps){
+        SDL_GPUVertexBufferDescription desc{};
+        desc.slot=0;desc.pitch=sizeof(Vertex);desc.input_rate=SDL_GPU_VERTEXINPUTRATE_VERTEX;
+        SDL_GPUVertexAttribute attributes[4]{};
+        for(Uint32 i=0;i<3;++i){attributes[i].location=i;attributes[i].buffer_slot=0;attributes[i].format=SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3;}
+        attributes[0].offset=offsetof(Vertex,pos);attributes[1].offset=offsetof(Vertex,normal);attributes[2].offset=offsetof(Vertex,color);
+        attributes[3].location=3;attributes[3].buffer_slot=0;attributes[3].format=SDL_GPU_VERTEXELEMENTFORMAT_FLOAT;attributes[3].offset=offsetof(Vertex,part);
+        SDL_GPUGraphicsPipelineCreateInfo p{};
+        p.vertex_shader=vs;p.fragment_shader=ps;
+        p.vertex_input_state.vertex_buffer_descriptions=&desc;p.vertex_input_state.num_vertex_buffers=1;
+        p.vertex_input_state.vertex_attributes=attributes;p.vertex_input_state.num_vertex_attributes=4;
+        p.primitive_type=SDL_GPU_PRIMITIVETYPE_TRIANGLELIST;
+        p.rasterizer_state.fill_mode=SDL_GPU_FILLMODE_FILL;p.rasterizer_state.cull_mode=SDL_GPU_CULLMODE_NONE;
+        p.rasterizer_state.front_face=SDL_GPU_FRONTFACE_COUNTER_CLOCKWISE;p.rasterizer_state.enable_depth_clip=true;
+        p.multisample_state.sample_count=SDL_GPU_SAMPLECOUNT_1;
+        p.depth_stencil_state.compare_op=SDL_GPU_COMPAREOP_LESS;
+        p.depth_stencil_state.enable_depth_test=true;p.depth_stencil_state.enable_depth_write=true;
+        p.target_info.num_color_targets=0;p.target_info.has_depth_stencil_target=true;p.target_info.depth_stencil_format=depthFormat;
+        return SDL_CreateGPUGraphicsPipeline(device,&p);
     }
     SDL_GPUGraphicsPipeline* makePipeline(SDL_GPUShader* vs,SDL_GPUShader* ps,bool wire,bool overlay=false,bool transparent=false){
         SDL_GPUVertexBufferDescription desc{};
@@ -355,6 +408,9 @@ public:
         if(!device)return;
         SDL_WaitForGPUIdle(device);
         if(depth)SDL_ReleaseGPUTexture(device,depth);
+        if(shadowMapTexture)SDL_ReleaseGPUTexture(device,shadowMapTexture);
+        if(shadowSamplerObject)SDL_ReleaseGPUSampler(device,shadowSamplerObject);
+        if(shadowPipeline)SDL_ReleaseGPUGraphicsPipeline(device,shadowPipeline);
         if(vertices)SDL_ReleaseGPUBuffer(device,vertices);
         if(uiBuffer)SDL_ReleaseGPUBuffer(device,uiBuffer);
         if(uiTransfer)SDL_ReleaseGPUTransferBuffer(device,uiTransfer);
@@ -377,14 +433,24 @@ public:
         claimed=true;
         SDL_Log("SDL_GPU backend: %s",SDL_GetGPUDeviceDriver(device));
         SDL_SetWindowTitle(w,"3dGameTest | SDL_GPU / D3D12 | B inventory / H house / E interact / F2 fly");
-        if(!SDL_GPUTextureSupportsFormat(device,depthFormat,SDL_GPU_TEXTURETYPE_2D,SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET))
-            depthFormat=SDL_GPU_TEXTUREFORMAT_D16_UNORM;
+        SDL_GPUTextureUsageFlags shadowUsage=SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET|SDL_GPU_TEXTUREUSAGE_SAMPLER;
+        if(!SDL_GPUTextureSupportsFormat(device,depthFormat,SDL_GPU_TEXTURETYPE_2D,shadowUsage))depthFormat=SDL_GPU_TEXTUREFORMAT_D16_UNORM;
+        if(!SDL_GPUTextureSupportsFormat(device,depthFormat,SDL_GPU_TEXTURETYPE_2D,shadowUsage))return false;
+        SDL_GPUTextureCreateInfo sm{};sm.type=SDL_GPU_TEXTURETYPE_2D;sm.format=depthFormat;sm.usage=shadowUsage;
+        sm.width=2048;sm.height=2048;sm.layer_count_or_depth=1;sm.num_levels=1;sm.sample_count=SDL_GPU_SAMPLECOUNT_1;
+        shadowMapTexture=SDL_CreateGPUTexture(device,&sm);if(!shadowMapTexture){SDL_Log("Shadow map texture creation failed: %s",SDL_GetError());return false;}
+        SDL_GPUSamplerCreateInfo si{};si.min_filter=SDL_GPU_FILTER_NEAREST;si.mag_filter=SDL_GPU_FILTER_NEAREST;
+        si.mipmap_mode=SDL_GPU_SAMPLERMIPMAPMODE_NEAREST;si.address_mode_u=SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
+        si.address_mode_v=SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;si.address_mode_w=SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
+        shadowSamplerObject=SDL_CreateGPUSampler(device,&si);if(!shadowSamplerObject){SDL_Log("Shadow sampler creation failed: %s",SDL_GetError());return false;}
         auto* dll=SDL_LoadObject("d3dcompiler_47.dll");
         if(!dll)return false;
         auto* vs=compile(dll,true);
         auto* ps=compile(dll,false);
+        auto* shadowPs=compile(dll,false,"ShadowPSMain",true);
         SDL_UnloadObject(dll);
-        if(vs&&ps){
+        if(vs&&ps&&shadowPs){
+            shadowPipeline=makeShadowPipeline(vs,shadowPs);
             solid=makePipeline(vs,ps,false);
             if(solid)lines=makePipeline(vs,ps,true);
             uiPipeline=makePipeline(vs,ps,false,true);
@@ -392,7 +458,8 @@ public:
         }
         if(vs)SDL_ReleaseGPUShader(device,vs);
         if(ps)SDL_ReleaseGPUShader(device,ps);
-        if(!solid||!uiPipeline||!glassPipeline)return false;
+        if(shadowPs)SDL_ReleaseGPUShader(device,shadowPs);
+        if(!shadowPipeline||!solid||!uiPipeline||!glassPipeline)return false;
         SDL_GPUBufferCreateInfo ub{};ub.usage=SDL_GPU_BUFFERUSAGE_VERTEX;ub.size=uiCapacity;
         uiBuffer=SDL_CreateGPUBuffer(device,&ub);
         SDL_GPUTransferBufferCreateInfo ut{};ut.usage=SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;ut.size=uiCapacity;
@@ -507,6 +574,42 @@ public:
             camera[42+i*4]=contacts[i].y;
             camera[43+i*4]=contacts[i].strength;
         }
+        // Build a directional-light view centred on the playable outdoor area.
+        const float sunAngle=waterTime*0.012f;
+        V sun=norm(V{-0.48f+0.10f*std::sin(sunAngle),0.82f,0.42f+0.08f*std::cos(sunAngle)});
+        V lightForward=mul(sun,-1.f);
+        V worldUp{0,1,0};
+        V lightRight=norm(cross(worldUp,lightForward));
+        V lightUp=norm(cross(lightForward,lightRight));
+        V shadowCenterWorld{HX,5.f,HZ};
+        constexpr float shadowRadius=48.f,shadowDepthRange=100.f;
+        float shadowData[5][4]={{shadowCenterWorld.x,shadowCenterWorld.y,shadowCenterWorld.z,1},
+            {lightRight.x,lightRight.y,lightRight.z,0},{lightUp.x,lightUp.y,lightUp.z,0},
+            {lightForward.x,lightForward.y,lightForward.z,0},
+            {1.f/shadowRadius,1.f/shadowDepthRange,.0015f,1.f/2048.f}};
+        float shadowCamera[40+grassContactCount*4];std::memcpy(shadowCamera,camera,sizeof(camera));
+        shadowCamera[0]=shadowCenterWorld.x;shadowCamera[1]=shadowCenterWorld.y;shadowCamera[2]=shadowCenterWorld.z;
+        shadowCamera[4]=lightRight.x;shadowCamera[5]=lightRight.y;shadowCamera[6]=lightRight.z;
+        shadowCamera[8]=lightUp.x;shadowCamera[9]=lightUp.y;shadowCamera[10]=lightUp.z;
+        shadowCamera[12]=lightForward.x;shadowCamera[13]=lightForward.y;shadowCamera[14]=lightForward.z;
+        shadowCamera[16]=1.f/shadowRadius;shadowCamera[17]=1.f/shadowRadius;
+        shadowCamera[18]=1.f/shadowDepthRange;shadowCamera[19]=.5f;
+        SDL_PushGPUVertexUniformData(cmd,0,shadowCamera,sizeof(shadowCamera));
+        SDL_PushGPUVertexUniformData(cmd,1,shadowData,sizeof(shadowData));
+        SDL_GPUDepthStencilTargetInfo shadowDepth{};shadowDepth.texture=shadowMapTexture;shadowDepth.clear_depth=1.f;
+        shadowDepth.load_op=SDL_GPU_LOADOP_CLEAR;shadowDepth.store_op=SDL_GPU_STOREOP_STORE;
+        shadowDepth.stencil_load_op=SDL_GPU_LOADOP_DONT_CARE;shadowDepth.stencil_store_op=SDL_GPU_STOREOP_DONT_CARE;
+        auto* shadowPass=SDL_BeginGPURenderPass(cmd,nullptr,0,&shadowDepth);
+        if(!shadowPass){SDL_Log("Sun shadow pass failed: %s",SDL_GetError());SDL_CancelGPUCommandBuffer(cmd);return false;}
+        SDL_BindGPUGraphicsPipeline(shadowPass,shadowPipeline);
+        SDL_GPUBufferBinding shadowBinding{};shadowBinding.buffer=vertices;SDL_BindGPUVertexBuffers(shadowPass,0,&shadowBinding,1);
+        SDL_DrawGPUPrimitives(shadowPass,sheepStart-groundCount,1,groundCount,0);
+        SDL_DrawGPUPrimitives(shadowPass,doorCount,1,staticCount,0);
+        SDL_DrawGPUPrimitives(shadowPass,sheepCount,1,sheepStart,0);
+        SDL_EndGPURenderPass(shadowPass);
+        SDL_PushGPUVertexUniformData(cmd,0,camera,sizeof(camera));
+        SDL_PushGPUVertexUniformData(cmd,1,shadowData,sizeof(shadowData));
+        SDL_GPUTextureSamplerBinding sunShadowBinding{};sunShadowBinding.texture=shadowMapTexture;sunShadowBinding.sampler=shadowSamplerObject;
         SDL_GPUColorTargetInfo color{};color.texture=back;
         color.clear_color={.53f,.78f,.95f,1};color.load_op=SDL_GPU_LOADOP_CLEAR;color.store_op=SDL_GPU_STOREOP_STORE;
         SDL_GPUDepthStencilTargetInfo d{};d.texture=depth;d.clear_depth=1;
@@ -519,9 +622,9 @@ public:
             l[3]=l[2]>4.78f?1.35f:2.65f;
         }
         SDL_PushGPUFragmentUniformData(cmd,0,lighting,sizeof(lighting));
-        SDL_PushGPUVertexUniformData(cmd,0,camera,sizeof(camera));
         auto* pass=SDL_BeginGPURenderPass(cmd,&color,1,&d);
         SDL_BindGPUGraphicsPipeline(pass,solid);
+        SDL_BindGPUFragmentSamplers(pass,0,&sunShadowBinding,1);
         SDL_GPUBufferBinding binding{};binding.buffer=vertices;
         SDL_BindGPUVertexBuffers(pass,0,&binding,1);
         SDL_DrawGPUPrimitives(pass,groundCount,1,0,0);
