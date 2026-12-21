@@ -1056,9 +1056,17 @@ int main(int,char**){
     std::vector<Vertex>().swap(sceneVertices);
     SDL_SetWindowRelativeMouseMode(w,true);
     V pos{0,eye,10};float yaw=0,pitch=0,vy=0; bool fly=false, grounded=true;
-    bool seatedOnSofa=false;
-    V preSitPosition{};
-    float preSitYaw=0,preSitPitch=0;
+    bool seatedOnSofa=false,seatTransition=false;
+    V preSitPosition{},seatMoveStart{},seatMoveTarget{};
+    float preSitYaw=0,preSitPitch=0,seatYawStart=0,seatYawTarget=0;
+    float seatPitchStart=0,seatPitchTarget=0,seatTransitionTime=0;
+    constexpr float seatTransitionDuration=.72f;
+    auto beginSeatTransition=[&](V target,float targetYaw,float targetPitch){
+        seatMoveStart=pos;seatMoveTarget=target;
+        seatYawStart=yaw;seatYawTarget=yaw+std::remainder(targetYaw-yaw,360.f);
+        seatPitchStart=pitch;seatPitchTarget=targetPitch;
+        seatTransitionTime=0;seatTransition=true;
+    };
     struct SitSpot { float x,z,yaw; const char* label; };
     // All usable seats: living-room sofa, four dining stools, and the desk chair.
     const SitSpot sitSpots[]={
@@ -1159,16 +1167,15 @@ int main(int,char**){
                 if(e.key.scancode==SDL_SCANCODE_ESCAPE){locked=!locked;SDL_SetWindowRelativeMouseMode(w,locked);}
                 if(e.key.scancode==SDL_SCANCODE_R&&inventory.rifleEquipped()&&rounds<gameMagazine&&reserve>0&&reloadTime==0)reloadTime=1.2f;
                 if(e.key.scancode==SDL_SCANCODE_F1)wire=!wire;
-                if(e.key.scancode==SDL_SCANCODE_H){seatedOnSofa=false;pos={HX,eye,HZ+8};yaw=0;pitch=0;vy=0;}
-                if(e.key.scancode==SDL_SCANCODE_F2){seatedOnSofa=false;fly=!fly;vy=0; if(!fly){pos={HX,eye,HZ+8};yaw=0;pitch=0;}}
-                if(e.key.scancode==SDL_SCANCODE_E){
+                if(e.key.scancode==SDL_SCANCODE_H){seatedOnSofa=false;seatTransition=false;pos={HX,eye,HZ+8};yaw=0;pitch=0;vy=0;}
+                if(e.key.scancode==SDL_SCANCODE_F2){seatedOnSofa=false;seatTransition=false;fly=!fly;vy=0; if(!fly){pos={HX,eye,HZ+8};yaw=0;pitch=0;}}
+                if(e.key.scancode==SDL_SCANCODE_E&&!seatTransition){
                     if(seatedOnSofa){
-                        // Stand exactly where the player approached from.
-                        pos=preSitPosition;yaw=preSitYaw;pitch=preSitPitch;
-                        vy=0;seatedOnSofa=false;grounded=true;
+                        // Smoothly rise and return to the exact approach position.
+                        beginSeatTransition(preSitPosition,preSitYaw,preSitPitch);
+                        seatedOnSofa=false;vy=0;grounded=true;
                     }else if(lookingAtPicture())chooseAndLoadPicture();
                     else if(!fly&&pos.y<3){
-                        // Use the nearest seat within reach; E toggles sitting/standing.
                         const SitSpot* nearest=nullptr;
                         float nearestDistance=1.45f;
                         for(const auto& seat:sitSpots){
@@ -1177,9 +1184,10 @@ int main(int,char**){
                         }
                         if(nearest){
                             preSitPosition=pos;preSitYaw=yaw;preSitPitch=pitch;
-                            pos={nearest->x,1.12f,nearest->z};
-                            yaw=nearest->yaw;pitch=0;vy=0;grounded=true;seatedOnSofa=true;
-                            SDL_Log("Sat down on %s. Press E to stand.",nearest->label);
+                            V sitTarget{nearest->x,1.12f,nearest->z};
+                            beginSeatTransition(sitTarget,nearest->yaw,0.f);
+                            seatedOnSofa=true;vy=0;grounded=true;
+                            SDL_Log("Sitting on %s. Press E to stand.",nearest->label);
                         }else if(std::hypot(pos.x-HX,pos.z-(HZ+4.8f))<3)doorOpen=!doorOpen;
                     }
                 }
@@ -1228,7 +1236,7 @@ int main(int,char**){
                 float mx=0,my=0;SDL_GetMouseState(&mx,&my);inventory.pointer(mx,my,ww,hh);
                 if(e.type==SDL_EVENT_MOUSE_BUTTON_DOWN&&(e.button.button==SDL_BUTTON_LEFT||e.button.button==SDL_BUTTON_RIGHT))inventory.click(e.button.button==SDL_BUTTON_RIGHT);
             }
-            if(e.type==SDL_EVENT_MOUSE_MOTION&&locked&&!inventory.open){
+            if(e.type==SDL_EVENT_MOUSE_MOTION&&locked&&!inventory.open&&!seatTransition){
                 yaw+=e.motion.xrel*.12f;pitch=std::clamp(pitch-e.motion.yrel*.12f,-89.f,89.f);
             }
         }
@@ -1241,7 +1249,19 @@ int main(int,char**){
             if(!fly&&doorHits(pos.x,pos.y-eye,pos.z,next))break;
             doorAngle=next;
         }
-        if(!inventory.open&&!seatedOnSofa){
+        if(seatTransition){
+            seatTransitionTime=std::min(seatTransitionDuration,seatTransitionTime+dt);
+            float t=seatTransitionTime/seatTransitionDuration;
+            // Smoothstep easing gives a gentle lean-down/stand-up camera movement.
+            float eased=t*t*(3.f-2.f*t);
+            pos={seatMoveStart.x+(seatMoveTarget.x-seatMoveStart.x)*eased,
+                 seatMoveStart.y+(seatMoveTarget.y-seatMoveStart.y)*eased,
+                 seatMoveStart.z+(seatMoveTarget.z-seatMoveStart.z)*eased};
+            yaw=seatYawStart+(seatYawTarget-seatYawStart)*eased;
+            pitch=seatPitchStart+(seatPitchTarget-seatPitchStart)*eased;
+            if(t>=1.f){seatTransition=false;pos=seatMoveTarget;yaw=seatYawTarget;pitch=seatPitchTarget;}
+        }
+        if(!inventory.open&&!seatedOnSofa&&!seatTransition){
         const bool* k=SDL_GetKeyboardState(nullptr);
         float a=yaw*pi/180, f=float(k[SDL_SCANCODE_W])-float(k[SDL_SCANCODE_S]),s=float(k[SDL_SCANCODE_D])-float(k[SDL_SCANCODE_A]);
         float len=std::max(1.f,std::sqrt(f*f+s*s)),speed=(k[SDL_SCANCODE_LSHIFT]?10.f:5.f)*dt/len;
