@@ -101,6 +101,31 @@ class Inventory {
     }
     int hit()const{for(int i=0;i<slots;++i)if((open||i<9)&&slotRect(i).contains(mouseX,mouseY))return i;return -1;}
 public:
+    int settingsClick(float x,float y,int w,int h){
+        layout(w,h);x=(x-ox)/scale;y=(y-oy)/scale;
+        for(int i=0;i<5;++i)if(Rect{280.f,150.f+i*57.f,400.f,46.f}.contains(x,y))return i;
+        return -1;
+    }
+    const std::vector<Vertex>& drawSettings(int w,int h,bool shadows,bool texture,bool wire,bool fullscreen){
+        layout(w,h);mesh.clear();
+        V gold{.73f,.56f,.31f},paper{.91f,.82f,.65f};
+        frame({250,65,460,430},gold,{.16f,.13f,.10f},3);
+        text(280,88,"SETTINGS",4,paper);
+        text(280,126,"GRAPHICS",2,gold);
+        const char* labels[]={"SUN SHADOWS","GRASS TEXTURE","WIREFRAME","FULLSCREEN","RESUME GAME"};
+        bool values[]={shadows,texture,wire,fullscreen};
+        for(int i=0;i<5;++i){
+            float y=150.f+i*57.f;
+            frame({280,y,400,46},gold,{.26f,.21f,.16f});
+            text(296,y+15,labels[i],2,paper);
+            if(i<4){
+                rect(602,y+8,62,30,values[i]?V{.20f,.43f,.23f}:V{.40f,.22f,.19f});
+                text(613,y+16,values[i]?"ON":"OFF",2,paper);
+            }
+        }
+        text(280,455,"ESC BACK TO GAME",2,paper);
+        return mesh;
+    }
     bool open=false;
     Inventory(){items[0]={4,1};items[1]={1,24};items[2]={2,16};items[3]={3,5};items[4]={6,3};items[5]={7,1};items[9]={5,12};items[10]={1,32};}
     bool swordEquipped() const {return items[selected].id==4 && items[selected].count>0;}
