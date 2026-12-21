@@ -193,7 +193,7 @@ VSOutput VSMain(VSInput i) {
         worldPos=float3(animal.x+c*q.x+s*q.z,q.y,animal.y-s*q.x+c*q.z);
         normal=float3(c*normal.x+s*normal.z,normal.y,-s*normal.x+c*normal.z);
     }
-    o.surface=float4(worldPos,i.part==.25 ? 1 : 0);
+    o.surface=float4(worldPos,i.part==.25 ? 1 : (i.part==.125 ? -2 : 0));
     float3 p=worldPos-eyePosition.xyz;
     float z=dot(p,forwardAxis.xyz);
     o.pos=float4(dot(p,rightAxis.xyz)*projection.x,
@@ -265,18 +265,41 @@ float lampOcclusion(float3 p,float3 l,int k){
     }
     return visibility;
 }
+float terrainHash(float2 p){
+    float3 q=frac(float3(p.x,p.y,p.x)*.1031);
+    q+=dot(q,q.yzx+33.33);
+    return frac((q.x+q.y)*q.z);
+}
+float terrainNoise(float2 p){
+    float2 cell=floor(p), f=frac(p);
+    f=f*f*(3-2*f);
+    return lerp(lerp(terrainHash(cell),terrainHash(cell+float2(1,0)),f.x),
+                lerp(terrainHash(cell+float2(0,1)),terrainHash(cell+1),f.x),f.y);
+}
 float4 PSMain(VSOutput i):SV_Target0 {
     if(i.alpha<.99)return float4(i.color,i.alpha);
     if(dot(i.normal,i.normal)<0.001)return float4(i.color,1);
     float3 light=normalize(sunDirection.xyz);
     float3 normalWS=normalize(i.normal);
-    float shadow=(i.surface.w<0) ? 1.0 : saturate(sampleSunShadow(i.shadowPos,normalWS,light));
+    float shadow=(i.surface.w==-1) ? 1.0 : saturate(sampleSunShadow(i.shadowPos,normalWS,light));
     float sunDiffuse=saturate(dot(normalWS,light))*shadow;
     float skyFill=0.38+0.10*saturate(normalWS.y);
     float3 sunTint=float3(1.0,0.94,0.84);
-    float3 daylight=i.color*(skyFill+0.72*sunDiffuse)*sunTint;
+    float3 albedo=i.color;
+    if(i.surface.w==-2){
+        float2 p=i.surface.xz;
+        float broad=terrainNoise(p*.65);
+        float medium=terrainNoise(p*2.8+17);
+        float fine=terrainNoise(p*18);
+        float detail=1-smoothstep(.025,.12,length(fwidth(p)));
+        float3 meadow=lerp(float3(.105,.28,.055),float3(.39,.55,.12),saturate(broad*.8+medium*.2));
+        meadow*=.86+.28*medium+detail*(fine-.5)*.22;
+        float grass=smoothstep(.015,.12,i.color.g-i.color.r);
+        albedo=lerp(i.color*(.85+.30*medium),meadow,grass);
+    }
+    float3 daylight=albedo*(skyFill+0.72*sunDiffuse)*sunTint;
     float3 p=i.surface.xyz-houseOrigin.xyz;
-    if(i.surface.w<0 || abs(p.x)>4.81 || p.z< -4.81 || p.z>6.56 || p.y>6.12)
+    if(i.surface.w==-1 || abs(p.x)>4.81 || p.z< -4.81 || p.z>6.56 || p.y>6.12)
         return float4(saturate(daylight),1);
 
     float3 n=normalize(i.normal);
@@ -301,8 +324,8 @@ float4 PSMain(VSOutput i):SV_Target0 {
         haze+=visibility*.23*exp2(-12*dot(offset,offset));
     }
     float3 warm=float3(1,.68,.34);
-    float3 base=p.z>4.78 ? daylight : i.color*(.38+.19*diffuse);
-    float3 lit=base+illumination*warm*(i.color+.055);
+    float3 base=p.z>4.78 ? daylight : albedo*(.38+.19*diffuse);
+    float3 lit=base+illumination*warm*(albedo+.055);
     if(i.surface.w>.5)lit=float3(1,.91,.58);
     return float4(saturate(lit+warm*haze),1);
 }
