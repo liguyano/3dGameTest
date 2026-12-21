@@ -90,7 +90,7 @@ if(NOT EXISTS "${CGLTF_INCLUDE_DIR}/cgltf.h")
     set(CGLTF_INCLUDE_DIR "${cgltf_SOURCE_DIR}")
 endif()
 target_include_directories(3dGameTest PRIVATE "${CGLTF_INCLUDE_DIR}")
-# Build a host-side tool that packs every file below assets/ into game.pak.
+# Build a host-side tool that packs assets/ plus optional build/house-stage/assets into game.pak.
 add_executable(asset_packer tools/asset_packer.cpp)
 target_compile_features(asset_packer PRIVATE cxx_std_17)
 set_target_properties(asset_packer PROPERTIES
@@ -102,7 +102,8 @@ add_custom_command(TARGET 3dGameTest POST_BUILD
     COMMAND $<TARGET_FILE:asset_packer>
         "${CMAKE_CURRENT_SOURCE_DIR}/assets"
         "$<TARGET_FILE_DIR:3dGameTest>/game.pak"
-    COMMENT "Packing all game assets into game.pak"
+        "${CMAKE_BINARY_DIR}/house-stage/assets"
+    COMMENT "Packing base and house-stage assets into game.pak"
     VERBATIM)
 if(GAME_COPY_LOOSE_ASSETS AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/assets")
     add_custom_command(TARGET 3dGameTest POST_BUILD
