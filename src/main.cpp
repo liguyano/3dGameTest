@@ -870,6 +870,36 @@ int main(int,char**){
     // Import furniture first; omit old procedural furniture when its GLB is available.
     // Furniture import adds only one collision block per model; do not draw those as boxes.
     size_t originalHouseSize=house.size();
+    // Positions are house-local, measured at the bottom centre of each GLB.
+    struct Furnishing { const char* model; float x,y,z,yaw; bool solid=true; };
+    const Furnishing furnishings[]={
+        {"kitchen_unit.glb",-3.07f,.128f,-4.29f,0},
+        {"cedar_sofa.glb",1.80f,.15f,.14f,pi},
+        {"tea_table.glb",1.90f,.15f,-1.55f,0},
+        {"shoe_cabinet.glb",1.97f,.128f,4.40f,pi},
+        {"writing_desk.glb",-4.22f,.128f,3.22f,pi*.5f},
+        {"desk_chair.glb",-3.30f,.128f,3.22f,-pi*.5f},
+        {"bookcase.glb",-3.64f,.128f,1.33f,0},
+        {"potted_bamboo.glb",-1.94f,.128f,4.13f,0},
+        {"wardrobe.glb",-1.39f,3.12f,-3.48f,-pi*.5f},
+        {"bookcase.glb",.82f,3.12f,-4.43f,0},
+        {"potted_bamboo.glb",-4.09f,3.16f,3.99f,0},
+    };
+    for(const auto& lamp:houseLamps){
+        size_t first=sceneVertices.size();
+        if(!loadFurniture("paper_lantern.glb",HX+lamp.x,lamp.y,HZ+lamp.z,0,false)){
+            SDL_Log("Missing paper lantern");
+            continue;
+        }
+        // The amber paper spans y=0.07 to 0.51 m. Keep the cedar ribs shaded.
+        for(size_t j=first;j<sceneVertices.size();++j){
+            auto& v=sceneVertices[j];
+            if(v.color.x>.95f && v.color.y>.7f) v.part=.25f;
+        }
+    }
+    for(const auto& f:furnishings)
+        if(!loadFurniture(f.model,HX+f.x,f.y,HZ+f.z,f.yaw,f.solid))
+            SDL_Log("Missing house model: %s",f.model);
     bool bedLoaded=loadFurniture("medieval_bed.glb",HX-3.3f,3.12f,HZ-3.15f,pi);
     // Bedside table beside the head of the bed; drawer fronts face into the room (+Z).
     bool nightstandLoaded=loadFurniture("medieval_nightstand.glb",HX-2.05f,3.12f,HZ-4.02f,0.0f);

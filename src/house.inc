@@ -110,6 +110,41 @@ void buildHouse(){
     for(int i=0;i<10;++i){
         if(i<4||i>5)stone(-5+i,.12f,4.99f,.96f,.48f,.13f,false);
     }
+    // Cedar planks, an inset stone genkan and a woven border around the sitting area.
+    for(int i=0;i<26;++i){
+        float tint=.018f*((i*7)%5);
+        add(-4.69f,.12f,-4.68f+i*.36f,9.38f,.008f,.354f,.53f+tint,.32f+tint,.18f+tint,false);
+    }
+    for(int i=0;i<5;++i)for(int j=0;j<3;++j)
+        add(-1.20f+.48f*i,.129f,3.20f+.48f*j,.47f,.01f,.47f,.36f,.38f,.39f,false);
+    add(.48f,.13f,-2.63f,2.37f,.01f,3.23f,.13f,.25f,.31f,false);
+    add(.55f,.14f,-2.56f,2.23f,.005f,3.09f,.86f,.63f,.31f,false);
+    add(.58f,.145f,-2.53f,2.17f,.005f,3.03f,.21f,.39f,.4f,false);
+
+    // Study off the entrance hall. Both storeys use the same framed side opening.
+    plaster(-4.78f,.12f,.93f,3.54f,2.8f,.14f);
+    wood(-4.75f,.13f,.90f,3.5f,.14f,.20f,false);
+    auto divider=[](float x,float y,float start,float end,float opening){
+        plaster(x,y,start,.14f,2.8f,opening-start);
+        plaster(x,y,opening+1.28f,.14f,2.8f,end-opening-1.28f);
+        plaster(x,y+2.23f,opening,.14f,.57f,1.28f);
+        for(float z:{opening-.08f,opening+1.26f})
+            wood(x-.03f,y,z,.2f,2.8f,.10f);
+        wood(x-.04f,y+2.16f,opening-.08f,.22f,.11f,1.44f);
+        wood(x-.03f,y+2.67f,start,.20f,.13f,end-start,false);
+    };
+    divider(-1.38f,.12f,1.07f,4.78f,1.89f);
+    divider(-.96f,3.12f,-4.78f,.02f,-1.85f);
+    // Slatted screen behind the sofa leaves the central passage and stair approach clear.
+    wood(.85f,.12f,.81f,2.05f,.13f,.12f);
+    wood(.85f,2.78f,.81f,2.05f,.14f,.12f);
+    for(int i=0;i<13;++i)wood(.85f+.164f*i,.25f,.81f,.078f,2.53f,.12f);
+    // Overhead rails and kitchen backsplash.
+    for(float z:{-3.2f,.94f,3.35f})wood(-4.76f,2.75f,z,7.55f,.17f,.15f,false);
+    for(int i=0;i<10;++i)for(int j=0;j<3;++j)
+        add(-4.52f+.29f*i,1.04f+.22f*j,-4.78f,.282f,.212f,.035f,.43f,.63f,.58f,false);
+    wood(-4.53f,1.78f,-4.77f,2.91f,.075f,.29f,false);
+
     // Upper floor with a stairwell along the right wall.
     wood(-4.78f,2.92f,-4.78f,7.58f,.20f,9.56f);
     wood(2.8f,2.92f,-4.78f,1.98f,.20f,2.28f);
@@ -118,6 +153,9 @@ void buildHouse(){
     // Upper landing and guard rail.
     wood(2.65f,3.12f,-2.5f,.12f,.85f,5.5f);
 
+    // Exposed ceiling joist supporting the tea-room pendant.
+    wood(-4.75f,5.92f,2.16f,5.35f,.18f,.20f,false);
+    wood(-4.75f,5.92f,-1.54f,3.93f,.18f,.20f,false);
     // Main upstairs tatami room: keep the original room intact.
     plaster(-4.62f,3.12f,.02f,4.00f,2.80f,.18f);       // Rear partition; doorway left open.
     plaster(.52f,3.12f,.10f,.18f,2.80f,4.55f);         // Divider beside the small side space.
@@ -246,14 +284,14 @@ void buildHouse(){
     wood(-4.2f,3.12f,-3.8f,1.8f,.3f,2.6f);
     add(-4.1f,3.42f,-3.7f,1.6f,.23f,2.4f,.65f,.14f,.12f);
     add(-4.05f,3.65f,-3.65f,1.5f,.17f,.6f,.94f,.9f,.78f);
-    wood(-1.5f,3.12f,-4.4f,1.5f,.65f,.8f);
+    wood(1.72f,3.12f,-4.55f,1.10f,.65f,.65f);
 
     // Japanese engawa veranda: low timber deck, posts and a simple canopy.
     add(-3.5f,.015f,5.05f,7.0f,.12f,1.35f,.34f,.23f,.13f,false);
-    for(float x:{-3.15f,-1.65f,.15f,1.95f,3.15f})
+    for(float x:{-3.15f,-1.45f,1.32f,3.02f})
         wood(x,.12f,6.12f,.13f,2.45f,.13f,false);
     wood(-3.25f,2.48f,5.98f,6.5f,.16f,.42f,false);
-    wood(-3.35f,2.68f,5.92f,6.7f,.12f,.62f,false);
+    wood(-3.35f,2.64f,4.96f,6.7f,.16f,1.58f,false);
 
     // Indigo noren curtain above the entrance, split into two hanging panels.
     add(-1.00f,1.68f,5.025f,.94f,.91f,.065f,.12f,.18f,.29f,false);

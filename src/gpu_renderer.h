@@ -9,6 +9,13 @@
 #include <cstddef>
 #include <cstring>
 
+// Bottom centres shared by the GLB instances and the fragment shader.
+constexpr V houseLamps[]={
+    {-2.22f,1.78f,5.64f},{2.22f,1.78f,5.64f},
+    {-2.85f,2.06f,-.65f},{-2.82f,2.06f,2.62f},{1.85f,2.06f,-1.55f},
+    {-.05f,2.06f,3.42f},{-2.07f,5.06f,2.26f},{-2.68f,5.06f,-1.44f}
+};
+static_assert(sizeof(houseLamps)/sizeof(V)==8);
 static const char* shaderSource=R"HLSL(
 cbuffer Camera : register(b0, space1) {
     float4 eyePosition;
@@ -23,11 +30,17 @@ cbuffer Camera : register(b0, space1) {
     float4 rifle; // cosmetic animation, reload animation, flash, environment time
     float4 grassContacts[8]; // x,z,terrain height, remaining pressure
 };
+cbuffer Lighting : register(b0, space3) {
+    float4 houseOrigin;
+    float4 viewer;
+    float4 lamps[8]; // local centre and strength
+};
 struct VSInput { float3 pos:TEXCOORD0; float3 normal:TEXCOORD1; float3 color:TEXCOORD2; float part:TEXCOORD3; };
-struct VSOutput { float4 pos:SV_Position; float3 normal:TEXCOORD0; float3 color:TEXCOORD1; float alpha:TEXCOORD2; };
+struct VSOutput { float4 pos:SV_Position; float3 normal:TEXCOORD0; float3 color:TEXCOORD1; float alpha:TEXCOORD2; float4 surface:TEXCOORD3; };
 VSOutput VSMain(VSInput i) {
     VSOutput o;
     o.alpha=1;
+    o.surface=float4(0,0,0,-1);
     float3 worldPos=i.pos;
     float3 normal=i.normal;
     if(i.part<-3.5){
@@ -153,6 +166,7 @@ VSOutput VSMain(VSInput i) {
         worldPos=float3(animal.x+c*q.x+s*q.z,q.y,animal.y-s*q.x+c*q.z);
         normal=float3(c*normal.x+s*normal.z,normal.y,-s*normal.x+c*normal.z);
     }
+    o.surface=float4(worldPos,i.part==.25 ? 1 : 0);
     float3 p=worldPos-eyePosition.xyz;
     float z=dot(p,forwardAxis.xyz);
     o.pos=float4(dot(p,rightAxis.xyz)*projection.x,
@@ -168,12 +182,53 @@ VSOutput VSMain(VSInput i) {
     }
     return o;
 }
+// Split light at solid partitions, with a little spill through the open doorways.
+float roomLight(float3 p,float3 l){
+    float amount=1;
+    if(p.y>3.02){
+        if(p.z<.08 && p.x>-.89)amount=.15;
+        if((p.z>.08)!=(l.z>.08))amount=.05;
+        if(p.x>.64 && p.z>-1.34)amount=.08;
+    }else{
+        if((p.z>.87)!=(l.z>.87) && p.x>.85)amount=.38;
+        if((p.x<-1.31 && p.z>1)!=(l.x<-1.31 && l.z>1))amount=.04;
+    }
+    if((p.z>4.78)!=(l.z>4.78) || (p.y>3.02)!=(l.y>3.02))amount=0;
+    return amount;
+}
 float4 PSMain(VSOutput i):SV_Target0 {
     if(i.alpha<.99)return float4(i.color,i.alpha);
     if(dot(i.normal,i.normal)<0.001)return float4(i.color,1);
     float3 light=normalize(float3(-3,8,5));
     float diffuse=saturate(dot(normalize(i.normal),light));
-    return float4(saturate(i.color*(0.42+0.72*diffuse)),1);
+    float3 daylight=i.color*(0.42+0.72*diffuse);
+    float3 p=i.surface.xyz-houseOrigin.xyz;
+    if(i.surface.w<0 || abs(p.x)>4.81 || p.z< -4.81 || p.z>6.56 || p.y>6.12)
+        return float4(saturate(daylight),1);
+
+    float3 n=normalize(i.normal);
+    float3 viewRay=i.surface.xyz-viewer.xyz;
+    float rayLength=max(length(viewRay),.001);
+    viewRay/=rayLength;
+    float illumination=0, haze=0;
+    [loop] for(int k=0;k<8;k++){
+        float3 l=lamps[k].xyz;
+        float3 d=l-p;
+        float d2=dot(d,d);
+        float visibility=roomLight(p,l);
+        if(visibility==0)continue;
+        float cosine=saturate(dot(n,d)*rsqrt(max(d2,.001)));
+        float falloff=saturate(1-d2/16);
+        illumination+=visibility*lamps[k].w*(.18+.82*cosine)*falloff*falloff/(1+.58*d2);
+        // A small halo around the shade, clipped to the visible part of the view ray.
+        float3 offset=d-viewRay*clamp(dot(d,viewRay),-rayLength,0);
+        haze+=visibility*.23*exp2(-12*dot(offset,offset));
+    }
+    float3 warm=float3(1,.68,.34);
+    float3 base=p.z>4.78 ? daylight : i.color*(.38+.19*diffuse);
+    float3 lit=base+illumination*warm*(i.color+.055);
+    if(i.surface.w>.5)lit=float3(1,.91,.58);
+    return float4(saturate(lit+warm*haze),1);
 }
 )HLSL";
 
@@ -222,7 +277,7 @@ class GpuRenderer {
         info.entrypoint=vertex?"VSMain":"PSMain";
         info.format=SDL_GPU_SHADERFORMAT_DXBC;
         info.stage=vertex?SDL_GPU_SHADERSTAGE_VERTEX:SDL_GPU_SHADERSTAGE_FRAGMENT;
-        info.num_uniform_buffers=vertex?1:0;
+        info.num_uniform_buffers=1;
         SDL_GPUShader* shader=SDL_CreateGPUShader(device,&info);
         bytecode->Release();
         return shader;
@@ -451,6 +506,13 @@ public:
         SDL_GPUDepthStencilTargetInfo d{};d.texture=depth;d.clear_depth=1;
         d.load_op=SDL_GPU_LOADOP_CLEAR;d.store_op=SDL_GPU_STOREOP_DONT_CARE;
         d.stencil_load_op=SDL_GPU_LOADOP_DONT_CARE;d.stencil_store_op=SDL_GPU_STOREOP_DONT_CARE;d.cycle=true;
+        float lighting[10][4]={{HX,0,HZ,0},{pos.x,pos.y,pos.z,0}};
+        for(int i=0;i<8;++i){
+            auto& l=lighting[i+2];
+            l[0]=houseLamps[i].x;l[1]=houseLamps[i].y+.29f;l[2]=houseLamps[i].z;
+            l[3]=l[2]>4.78f?1.35f:2.65f;
+        }
+        SDL_PushGPUFragmentUniformData(cmd,0,lighting,sizeof(lighting));
         SDL_PushGPUVertexUniformData(cmd,0,camera,sizeof(camera));
         auto* pass=SDL_BeginGPURenderPass(cmd,&color,1,&d);
         SDL_BindGPUGraphicsPipeline(pass,solid);
