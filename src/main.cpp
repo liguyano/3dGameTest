@@ -1120,7 +1120,8 @@ int main(int,char**){
         {HX-3.30f,HZ+3.22f,-pi*.5f,"desk chair"}
     };
     GrassInteraction grassInteraction;
-    bool running=true,locked=true,wire=false;
+    bool running=true,locked=true,wire=false,settingsOpen=false;
+    auto toggleSettings=[&](){settingsOpen=!settingsOpen;locked=!settingsOpen;SDL_SetWindowRelativeMouseMode(w,locked);};
     Inventory inventory;
     int rounds=12,reserve=48;
     float shotEffect=0,reloadTime=0,hitEffect=0;
@@ -1204,10 +1205,11 @@ int main(int,char**){
             if(e.type==SDL_EVENT_QUIT)running=false;
             if(e.type==SDL_EVENT_KEY_DOWN&&!e.key.repeat){
                 auto sc=e.key.scancode;
+                if(settingsOpen){if(sc==SDL_SCANCODE_ESCAPE)toggleSettings();continue;}
                 if(sc==SDL_SCANCODE_B||(inventory.open&&sc==SDL_SCANCODE_ESCAPE)){toggleInventory();continue;}
                 if(sc>=SDL_SCANCODE_1&&sc<=SDL_SCANCODE_9){inventory.select(int(sc-SDL_SCANCODE_1));continue;}
                 if(inventory.open)continue;
-                if(e.key.scancode==SDL_SCANCODE_ESCAPE){locked=!locked;SDL_SetWindowRelativeMouseMode(w,locked);}
+                if(sc==SDL_SCANCODE_ESCAPE){toggleSettings();continue;}
                 if(e.key.scancode==SDL_SCANCODE_R&&inventory.rifleEquipped()&&rounds<gameMagazine&&reserve>0&&reloadTime==0)reloadTime=1.2f;
                 if(e.key.scancode==SDL_SCANCODE_F1)wire=!wire;
                 if(e.key.scancode==SDL_SCANCODE_H){seatedOnSofa=false;seatTransition=false;pos={HX,eye,HZ+8};yaw=0;pitch=0;vy=0;}
@@ -1239,6 +1241,19 @@ int main(int,char**){
                     }
                 }
                 if(e.key.scancode==SDL_SCANCODE_SPACE && grounded && !fly){vy=5.0f;grounded=false;}
+            }
+            if(settingsOpen){
+                if(e.type==SDL_EVENT_MOUSE_BUTTON_DOWN&&e.button.button==SDL_BUTTON_LEFT){
+                    int ww=0,hh=0;SDL_GetWindowSize(w,&ww,&hh);
+                    switch(inventory.settingsClick(e.button.x,e.button.y,ww,hh)){
+                        case 0:renderer.sunShadows=!renderer.sunShadows;break;
+                        case 1:renderer.grassTexture=!renderer.grassTexture;break;
+                        case 2:wire=!wire;break;
+                        case 3:SDL_SetWindowFullscreen(w,(SDL_GetWindowFlags(w)&SDL_WINDOW_FULLSCREEN)==0);break;
+                        case 4:toggleSettings();break;
+                    }
+                }
+                continue;
             }
             if(e.type==SDL_EVENT_MOUSE_BUTTON_DOWN&&e.button.button==SDL_BUTTON_LEFT&&locked&&!inventory.open&&inventory.rifleEquipped()&&rifleCount&&reloadTime==0&&shotEffect==0&&rounds>0){
                 --rounds;shotEffect=.18f;
@@ -1308,7 +1323,7 @@ int main(int,char**){
             pitch=seatPitchStart+(seatPitchTarget-seatPitchStart)*eased;
             if(t>=1.f){seatTransition=false;pos=seatMoveTarget;yaw=seatYawTarget;pitch=seatPitchTarget;}
         }
-        if(!inventory.open&&!seatedOnSofa&&!seatTransition){
+        if(!settingsOpen&&!inventory.open&&!seatedOnSofa&&!seatTransition){
         const bool* k=SDL_GetKeyboardState(nullptr);
         float a=yaw*pi/180, f=float(k[SDL_SCANCODE_W])-float(k[SDL_SCANCODE_S]),s=float(k[SDL_SCANCODE_D])-float(k[SDL_SCANCODE_A]);
         float len=std::max(1.f,std::sqrt(f*f+s*s)),speed=(k[SDL_SCANCODE_LSHIFT]?10.f:5.f)*dt/len;
@@ -1359,9 +1374,9 @@ int main(int,char**){
         }
         int uiW=0,uiH=0;SDL_GetWindowSize(w,&uiW,&uiH);
         if(inventory.open){float mx=0,my=0;SDL_GetMouseState(&mx,&my);inventory.pointer(mx,my,uiW,uiH);}
-        const auto& uiMesh=inventory.draw(uiW,uiH,rounds,reserve,reloadTime>0,hitEffect>0);
-        bool showRifle=!inventory.open&&inventory.rifleEquipped()&&rifleCount>0;
-        bool showSword=!inventory.open&&inventory.swordEquipped()&&swordCount>0;
+        const auto& uiMesh=settingsOpen?inventory.drawSettings(uiW,uiH,renderer.sunShadows,renderer.grassTexture,wire,(SDL_GetWindowFlags(w)&SDL_WINDOW_FULLSCREEN)!=0):inventory.draw(uiW,uiH,rounds,reserve,reloadTime>0,hitEffect>0);
+        bool showRifle=!settingsOpen&&!inventory.open&&inventory.rifleEquipped()&&rifleCount>0;
+        bool showSword=!settingsOpen&&!inventory.open&&inventory.swordEquipped()&&swordCount>0;
         bool grassTouching=!fly&&grounded&&std::abs(pos.y-eye-terrainHeight(pos.x,pos.z))<.23f;
         grassInteraction.update(pos,animalDt,grassTouching);
         if(!renderer.render(pos,yaw,pitch,seatedOnSofa?0.f:playerGait,wire,terrainCount,staticCount,doorCount,doorOpen,sheepStart,sheepCount,playerShadowStart,seatedOnSofa?0u:playerShadowCount,legStart,legCount,actualX,actualYaw,gait,uiMesh,swordStart,showSword?swordCount:0,swingTime/swingDuration,attackType,zombieX,zombieZ,zombieYaw,std::sin(zombiePhase)*zombieGait,rifleStart,showRifle?rifleCount:0,flashStart,showRifle&&shotEffect>.12f?flashCount:0,shotEffect/.18f,reloadTime>0?std::sin(pi*reloadTime/1.2f):0.f,sheepTime,grassInteraction.contacts)){
