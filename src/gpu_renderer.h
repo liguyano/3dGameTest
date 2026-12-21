@@ -199,14 +199,37 @@ float roomLight(float3 p,float3 l){
 float4 PSMain(VSOutput i):SV_Target0 {
     if(i.alpha<.99)return float4(i.color,i.alpha);
     if(dot(i.normal,i.normal)<0.001)return float4(i.color,1);
-    float3 light=normalize(float3(-3,8,5));
-    float diffuse=saturate(dot(normalize(i.normal),light));
-    float3 daylight=i.color*(0.42+0.72*diffuse);
+    // Warm directional sunlight with a soft sky fill. The slowly changing
+    // sun vector gives the scene a gentle time-of-day feel without a shadow map.
+    float sunPhase=0.18+0.035*sin(rifle.w*0.035);
+    float3 light=normalize(float3(-0.48,0.82,0.31+sunPhase));
+    float3 normalWS=normalize(i.normal);
+    float sunDiffuse=saturate(dot(normalWS,light));
+    float skyFill=0.34+0.10*saturate(normalWS.y);
+    float3 sunTint=float3(1.0,0.91,0.76);
+    float3 daylight=i.color*(skyFill+0.82*sunDiffuse)*sunTint;
     float3 p=i.surface.xyz-houseOrigin.xyz;
+    // Approximate soft outdoor shadows on horizontal ground surfaces.
+    // These broad, feathered silhouettes are intentionally subtle and inexpensive.
+    if(normalWS.y>0.72 && i.surface.w>=0){
+        float2 wp=i.surface.xz;
+        float shadow=0;
+        float2 treeCenters[7]={
+            float2(-5,6),float2(4,12),float2(14,5),float2(18,-5),
+            float2(3,-13),float2(-10,-5),float2(-9.5,13)
+        };
+        [unroll] for(int t=0;t<7;t++){
+            float2 q=wp-(treeCenters[t]+float2(1.7,-1.1));
+            float d=length(float2(q.x/1.35,q.y/.72));
+            shadow=max(shadow,1.0-smoothstep(.48,1.55,d));
+        }
+        daylight*=1.0-0.27*shadow;
+    }
     if(i.surface.w<0 || abs(p.x)>4.81 || p.z< -4.81 || p.z>6.56 || p.y>6.12)
         return float4(saturate(daylight),1);
 
     float3 n=normalize(i.normal);
+    float diffuse=saturate(dot(n,light));
     float3 viewRay=i.surface.xyz-viewer.xyz;
     float rayLength=max(length(viewRay),.001);
     viewRay/=rayLength;
