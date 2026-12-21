@@ -21,6 +21,7 @@ cbuffer Camera : register(b0, space1) {
     float4 weapon; // attack phase, attack type, reserved
     float4 zombie; // x,z,yaw,gait
     float4 rifle; // cosmetic animation, reload animation, flash, environment time
+    float4 grassContacts[8]; // x,z,terrain height, remaining pressure
 };
 struct VSInput { float3 pos:TEXCOORD0; float3 normal:TEXCOORD1; float3 color:TEXCOORD2; float part:TEXCOORD3; };
 struct VSOutput { float4 pos:SV_Position; float3 normal:TEXCOORD0; float3 color:TEXCOORD1; float alpha:TEXCOORD2; };
@@ -98,6 +99,26 @@ VSOutput VSMain(VSInput i) {
         float flutter=sin(rifle.w*3.1+i.pos.z*.86);
         worldPos.x+=bend*bend*(.025+.055*gust+.015*flutter);
         worldPos.z+=bend*bend*(.012+.025*gust);
+        // Press the grass outward from the player's feet and recent footsteps.
+        // Select only the strongest impression so overlapping samples never
+        // add up into an exaggerated deformation.
+        float pressure=0.f;
+        float2 away=float2(0.f,0.f);
+        [unroll] for(int j=0;j<8;++j){
+            float4 contact=grassContacts[j];
+            float2 delta=i.pos.xz-contact.xy;
+            float d2=dot(delta,delta);
+            float falloff=saturate(1.f-d2/(.92f*.92f));
+            float vertical=saturate(1.f-abs(i.pos.y-contact.z)*.65f);
+            float influence=contact.w*falloff*falloff*vertical;
+            if(influence>pressure){
+                pressure=influence;
+                away=delta*rsqrt(max(d2,.035f));
+            }
+        }
+        float bendPressure=pressure*bend*bend;
+        worldPos.xz+=away*(.34f*bendPressure);
+        worldPos.y-=.11f*bendPressure;
     }else if(i.part>19.5){
         float s=sin(weapon.z),c=cos(weapon.z);
         worldPos=float3(9.05+c*i.pos.x+s*i.pos.z,.12+i.pos.y,-2.20-s*i.pos.x+c*i.pos.z);
@@ -391,7 +412,7 @@ public:
         bulletHoleVertexCount=Uint32(mesh.size());
         return true;
     }
-    bool render(V pos,float yaw,float pitch,bool wire,Uint32 groundCount,Uint32 staticCount,Uint32 doorCount,bool open,Uint32 sheepStart,Uint32 sheepCount,const Uint32* legStart,const Uint32* legCount,float sheepX,float sheepYaw,float gait,const std::vector<Vertex>& ui,Uint32 swordStart,Uint32 swordCount,float swingPhase,int attackType,float zx,float zz,float zy,float zg,Uint32 rifleStart,Uint32 rifleCount,Uint32 flashStart,Uint32 flashCount,float kick,float reloadPose,float waterTime){
+    bool render(V pos,float yaw,float pitch,bool wire,Uint32 groundCount,Uint32 staticCount,Uint32 doorCount,bool open,Uint32 sheepStart,Uint32 sheepCount,const Uint32* legStart,const Uint32* legCount,float sheepX,float sheepYaw,float gait,const std::vector<Vertex>& ui,Uint32 swordStart,Uint32 swordCount,float swingPhase,int attackType,float zx,float zz,float zy,float zg,Uint32 rifleStart,Uint32 rifleCount,Uint32 flashStart,Uint32 flashCount,float kick,float reloadPose,float waterTime,const GrassContact* contacts){
         auto* cmd=SDL_AcquireGPUCommandBuffer(device);
         if(!cmd)return false;
         SDL_GPUTexture* back=nullptr;Uint32 w=0,h=0;
@@ -415,9 +436,16 @@ public:
         float sy=std::sin(a),cy=std::cos(a),sp=std::sin(b),cp=std::cos(b);
         constexpr float n=.1f,f=150.f;
         float scale=1/std::tan(60.f*pi/360.f);
-        float camera[40]={pos.x,pos.y,pos.z,0,cy,0,sy,0,
+        float camera[40+grassContactCount*4]={pos.x,pos.y,pos.z,0,cy,0,sy,0,
             -sy*sp,cp,cy*sp,0,sy*cp,sp,-cy*cp,0,
             scale*float(h)/float(w),scale,f/(f-n),-n*f/(f-n),sheepX,3.5f,sheepYaw,1,0,0,0,gait,swingPhase,float(attackType),doorAngle,0,zx,zz,zy,zg,kick,reloadPose,flashCount?1.f:0.f,waterTime};
+        static_assert(grassContactCount==8,"HLSL and camera contact counts must match");
+        for(int i=0;i<grassContactCount;++i){
+            camera[40+i*4]=contacts[i].x;
+            camera[41+i*4]=contacts[i].z;
+            camera[42+i*4]=contacts[i].y;
+            camera[43+i*4]=contacts[i].strength;
+        }
         SDL_GPUColorTargetInfo color{};color.texture=back;
         color.clear_color={.53f,.78f,.95f,1};color.load_op=SDL_GPU_LOADOP_CLEAR;color.store_op=SDL_GPU_STOREOP_STORE;
         SDL_GPUDepthStencilTargetInfo d{};d.texture=depth;d.clear_depth=1;
