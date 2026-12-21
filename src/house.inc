@@ -6,6 +6,7 @@ constexpr float HX=10, HZ=-7;
 struct GlassRange { Uint32 first,count; V center; };
 std::vector<GlassRange> glassRanges;
 bool doorOpen=false;
+float doorOpenSign=1.f;
 float doorAngle=0;
 constexpr float doorX=HX-.95f,doorY=.12f,doorZ=HZ+4.80f;
 void add(float x,float y,float z,float w,float h,float d,float r,float g,float b,bool solid=true){
