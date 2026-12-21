@@ -183,7 +183,7 @@ void ground(){
         bank=bank*bank*(3.f-2.f*bank);
         V gravel{.36f+.10f*k,.32f+.09f*k,.24f+.07f*k};
         tint={tint.x*(1-bank)+gravel.x*bank,tint.y*(1-bank)+gravel.y*bank,tint.z*(1-bank)+gravel.z*bank};
-        sceneVertices.push_back({terrainVertex(x,z),terrainNormal(x,z),tint});
+        sceneVertices.push_back({terrainVertex(x,z),terrainNormal(x,z),tint,.125f});
     };
     for(int x=-groundHalfExtent;x<groundHalfExtent;++x)for(int z=-groundHalfExtent;z<groundHalfExtent;++z){
         vertex(x,z);vertex(x,z+1);vertex(x+1,z+1);
