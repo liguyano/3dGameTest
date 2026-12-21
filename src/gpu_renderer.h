@@ -281,7 +281,7 @@ float4 PSMain(VSOutput i):SV_Target0 {
     if(dot(i.normal,i.normal)<0.001)return float4(i.color,1);
     float3 light=normalize(sunDirection.xyz);
     float3 normalWS=normalize(i.normal);
-    float shadow=(i.surface.w==-1) ? 1.0 : saturate(sampleSunShadow(i.shadowPos,normalWS,light));
+    float shadow=(i.surface.w==-1 || sunDirection.w>.5) ? 1.0 : saturate(sampleSunShadow(i.shadowPos,normalWS,light));
     float sunDiffuse=saturate(dot(normalWS,light))*shadow;
     float skyFill=0.38+0.10*saturate(normalWS.y);
     float3 sunTint=float3(1.0,0.94,0.84);
@@ -696,7 +696,7 @@ public:
             l[0]=houseLamps[i].x;l[1]=houseLamps[i].y+.29f;l[2]=houseLamps[i].z;
             l[3]=l[2]>4.78f?1.35f:2.65f;
         }
-        lighting[10][0]=sun.x;lighting[10][1]=sun.y;lighting[10][2]=sun.z;lighting[10][3]=0;
+        lighting[10][0]=sun.x;lighting[10][1]=sun.y;lighting[10][2]=sun.z;lighting[10][3]=SDL_GetKeyboardState(nullptr)[SDL_SCANCODE_F8]?1.f:0.f;
         // Select nearby opaque collision proxies for each lamp. All coordinates
         // are house-local, matching the existing indoor lighting shader.
         for(int k=0;k<8;++k){
