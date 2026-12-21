@@ -168,23 +168,26 @@ V terrainNormal(int x,int z){
     return {-dx/len,2.f/len,-dz/len};
 }
 void ground(){
-    // Shared smooth normals at grid corners keep the hills rounded in lighting.
-    auto vertex=[](int x,int z,V tint){
+    // Continuous world-space colour field shared by adjacent terrain triangles.
+    auto noise=[](float x,float z){
+        return .5f+.22f*std::sin(x*.37f+z*.19f)+.16f*std::sin(z*.51f-x*.23f)
+                  +.08f*std::sin(x*1.31f+z*.83f)+.04f*std::cos(z*2.17f-x*1.63f);
+    };
+    auto vertex=[&](int x,int z){
+        float cx=float(x),cz=float(z);
+        float k=std::clamp(noise(cx,cz),0.f,1.f);
+        float hillShade=1.f+.035f*terrainProfile(cx,cz);
+        V tint{(.20f+.07f*k)*hillShade,(.43f+.12f*k)*hillShade,(.14f+.04f*k)*hillShade};
+        float dist=std::abs(cx-creekCenter(cz));
+        float bank=1.f-std::clamp((dist-1.25f)/(creekBankWidth(cz)-1.25f),0.f,1.f);
+        bank=bank*bank*(3.f-2.f*bank);
+        V gravel{.36f+.10f*k,.32f+.09f*k,.24f+.07f*k};
+        tint={tint.x*(1-bank)+gravel.x*bank,tint.y*(1-bank)+gravel.y*bank,tint.z*(1-bank)+gravel.z*bank};
         sceneVertices.push_back({terrainVertex(x,z),terrainNormal(x,z),tint});
     };
     for(int x=-groundHalfExtent;x<groundHalfExtent;++x)for(int z=-groundHalfExtent;z<groundHalfExtent;++z){
-        unsigned h=(unsigned)(x+30)*73856093u ^ (unsigned)(z+30)*19349663u;
-        float k=float(h%100)/100.f;
-        float hillShade=1.f+.035f*terrainProfile(x+.5f,z+.5f);
-        V tint{(.20f+.07f*k)*hillShade,(.43f+.12f*k)*hillShade,(.14f+.04f*k)*hillShade};
-        // Gravel and damp earth gradually replace grass near the waterline.
-        float cx=x+.5f,cz=z+.5f;
-        float dist=std::abs(cx-creekCenter(cz));
-        float bank=1.f-std::clamp((dist-1.25f)/(creekBankWidth(cz)-1.25f),0.f,1.f);
-        V gravel{.36f+.10f*k,.32f+.09f*k,.24f+.07f*k};
-        tint={tint.x*(1-bank)+gravel.x*bank,tint.y*(1-bank)+gravel.y*bank,tint.z*(1-bank)+gravel.z*bank};
-        vertex(x,z,tint);vertex(x,z+1,tint);vertex(x+1,z+1,tint);
-        vertex(x,z,tint);vertex(x+1,z+1,tint);vertex(x+1,z,tint);
+        vertex(x,z);vertex(x,z+1);vertex(x+1,z+1);
+        vertex(x,z);vertex(x+1,z+1);vertex(x+1,z);
     }
 }
 #include "house.inc"
