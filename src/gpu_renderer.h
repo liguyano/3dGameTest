@@ -43,6 +43,7 @@ cbuffer Lighting : register(b0, space3) {
     float4 houseOrigin;
     float4 viewer;
     float4 lamps[8]; // local centre and strength
+    float4 sunDirection; // world-space direction toward the sun
 };
 struct VSInput { float3 pos:TEXCOORD0; float3 normal:TEXCOORD1; float3 color:TEXCOORD2; float part:TEXCOORD3; };
 struct VSOutput { float4 pos:SV_Position; float3 normal:TEXCOORD0; float3 color:TEXCOORD1; float alpha:TEXCOORD2; float4 surface:TEXCOORD3; float4 shadowPos:TEXCOORD4; };
@@ -228,7 +229,7 @@ float sampleSunShadow(float4 shadowPos) {
 float4 PSMain(VSOutput i):SV_Target0 {
     if(i.alpha<.99)return float4(i.color,i.alpha);
     if(dot(i.normal,i.normal)<0.001)return float4(i.color,1);
-    float3 light=normalize(-shadowForward.xyz);
+    float3 light=normalize(sunDirection.xyz);
     float3 normalWS=normalize(i.normal);
     float shadow=saturate(sampleSunShadow(i.shadowPos));
     float sunDiffuse=saturate(dot(normalWS,light))*shadow;
@@ -576,11 +577,17 @@ public:
         }
         // Build a directional-light view centred on the playable outdoor area.
         const float sunAngle=waterTime*0.012f;
-        V sun=norm(V{-0.48f+0.10f*std::sin(sunAngle),0.82f,0.42f+0.08f*std::cos(sunAngle)});
-        V lightForward=mul(sun,-1.f);
+        V sun{-0.48f+0.10f*std::sin(sunAngle),0.82f,0.42f+0.08f*std::cos(sunAngle)};
+        float sunLength=std::sqrt(sun.x*sun.x+sun.y*sun.y+sun.z*sun.z);
+        sun={sun.x/sunLength,sun.y/sunLength,sun.z/sunLength};
+        V lightForward{-sun.x,-sun.y,-sun.z};
         V worldUp{0,1,0};
-        V lightRight=norm(cross(worldUp,lightForward));
-        V lightUp=norm(cross(lightForward,lightRight));
+        V lightRight=cross(worldUp,lightForward);
+        float rightLength=std::sqrt(lightRight.x*lightRight.x+lightRight.y*lightRight.y+lightRight.z*lightRight.z);
+        lightRight={lightRight.x/rightLength,lightRight.y/rightLength,lightRight.z/rightLength};
+        V lightUp=cross(lightForward,lightRight);
+        float upLength=std::sqrt(lightUp.x*lightUp.x+lightUp.y*lightUp.y+lightUp.z*lightUp.z);
+        lightUp={lightUp.x/upLength,lightUp.y/upLength,lightUp.z/upLength};
         V shadowCenterWorld{HX,5.f,HZ};
         constexpr float shadowRadius=48.f,shadowDepthRange=100.f;
         float shadowData[5][4]={{shadowCenterWorld.x,shadowCenterWorld.y,shadowCenterWorld.z,1},
@@ -615,12 +622,13 @@ public:
         SDL_GPUDepthStencilTargetInfo d{};d.texture=depth;d.clear_depth=1;
         d.load_op=SDL_GPU_LOADOP_CLEAR;d.store_op=SDL_GPU_STOREOP_DONT_CARE;
         d.stencil_load_op=SDL_GPU_LOADOP_DONT_CARE;d.stencil_store_op=SDL_GPU_STOREOP_DONT_CARE;d.cycle=true;
-        float lighting[10][4]={{HX,0,HZ,0},{pos.x,pos.y,pos.z,0}};
+        float lighting[11][4]={{HX,0,HZ,0},{pos.x,pos.y,pos.z,0}};
         for(int i=0;i<8;++i){
             auto& l=lighting[i+2];
             l[0]=houseLamps[i].x;l[1]=houseLamps[i].y+.29f;l[2]=houseLamps[i].z;
             l[3]=l[2]>4.78f?1.35f:2.65f;
         }
+        lighting[10][0]=sun.x;lighting[10][1]=sun.y;lighting[10][2]=sun.z;lighting[10][3]=0;
         SDL_PushGPUFragmentUniformData(cmd,0,lighting,sizeof(lighting));
         auto* pass=SDL_BeginGPURenderPass(cmd,&color,1,&d);
         SDL_BindGPUGraphicsPipeline(pass,solid);
