@@ -228,16 +228,17 @@ float roomLight(float3 p,float3 l){
     return amount;
 }
 void ShadowPSMain(VSOutput i) { }
-float sampleSunShadow(float4 shadowPos) {
+float sampleSunShadow(float4 shadowPos,float3 normalWS,float3 light) {
     float3 q=shadowPos.xyz;
     if(q.x < -1 || q.x > 1 || q.y < -1 || q.y > 1 || q.z < 0 || q.z > 1) return 1;
     float2 uv=float2(q.x*.5+.5,.5-q.y*.5);
+    float bias=0.0015+0.0025*(1-saturate(dot(normalWS,light)));
     float sum=0;
     [unroll] for(int y=-1;y<=1;y++) {
         [unroll] for(int x=-1;x<=1;x++) {
             float2 offset=float2((float)x,(float)y)*(1.0/2048.0);
             float stored=shadowMap.SampleLevel(shadowSampler,uv+offset,0);
-            sum += (q.z-0.0015 <= stored) ? 1.0 : 0.0;
+            sum += (q.z-bias <= stored) ? 1.0 : 0.0;
         }
     }
     return sum/9.0;
@@ -269,7 +270,7 @@ float4 PSMain(VSOutput i):SV_Target0 {
     if(dot(i.normal,i.normal)<0.001)return float4(i.color,1);
     float3 light=normalize(sunDirection.xyz);
     float3 normalWS=normalize(i.normal);
-    float shadow=(i.surface.w<0) ? 1.0 : saturate(sampleSunShadow(i.shadowPos));
+    float shadow=(i.surface.w<0) ? 1.0 : saturate(sampleSunShadow(i.shadowPos,normalWS,light));
     float sunDiffuse=saturate(dot(normalWS,light))*shadow;
     float skyFill=0.38+0.10*saturate(normalWS.y);
     float3 sunTint=float3(1.0,0.94,0.84);
