@@ -288,12 +288,13 @@ float4 PSMain(VSOutput i):SV_Target0 {
     float3 albedo=i.color;
     if(i.surface.w==-2){
         float2 p=i.surface.xz;
-        float broad=terrainNoise(p*.65);
-        float medium=terrainNoise(p*2.8+17);
-        float fine=terrainNoise(p*18);
-        float detail=1-smoothstep(.025,.12,length(fwidth(p)));
+        float footprint=max(length(ddx(p)),length(ddy(p)));
+        float broad=lerp(terrainNoise(p*.65),.5,smoothstep(.35,.85,footprint));
+        float medium=lerp(terrainNoise(p*2.8+17),.5,smoothstep(.08,.22,footprint));
+        float fine=terrainNoise(p*7);
+        float detail=1-smoothstep(.025,.065,footprint);
         float3 meadow=lerp(float3(.105,.28,.055),float3(.39,.55,.12),saturate(broad*.8+medium*.2));
-        meadow*=.86+.28*medium+detail*(fine-.5)*.22;
+        meadow*=.86+.28*medium+detail*(fine-.5)*.10;
         float grass=smoothstep(.015,.12,i.color.g-i.color.r);
         albedo=lerp(i.color*(.85+.30*medium),meadow,grass);
     }
