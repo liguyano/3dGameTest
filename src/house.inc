@@ -333,18 +333,26 @@ bool overlap(const Block& b,float x,float z){
     return x+radius>b.x && x-radius<b.x+b.w && z+radius>b.z && z-radius<b.z+b.d;
 }
 bool blocked(float x,float feet,float z){
+    if(feet<terrainHeight(x,z)-.001f)return true;
     auto hit=[&](const Block& b){return b.solid&&overlap(b,x,z)&&feet+body>b.y+.001f&&feet<b.y+b.h-.001f;};
     for(const auto& b:house)if(hit(b))return true;
     return doorHits(x,feet,z,doorAngle);
 }
 float support(float x,float z,float limit){
-    float y=0;
+    float y=terrainHeight(x,z);
     for(const auto& b:house)if(b.solid&&overlap(b,x,z)&&b.y+b.h<=limit+.001f)y=std::max(y,b.y+b.h);
     return y;
 }
 void movePlayer(V& p,float dx,float dz,bool grounded){
     float feet=p.y-eye;
     auto move=[&](float x,float z){
+        // Grounded players follow gentle hills immediately, including downhill.
+        // Raised house/shrine floors still use the existing step and gravity logic.
+        float oldGround=terrainHeight(p.x,p.z),newGround=terrainHeight(x,z);
+        if(grounded&&std::abs(feet-oldGround)<.02f&&
+           std::abs(newGround-feet)<=.23f&&!blocked(x,newGround,z)){
+            feet=newGround;p.y=feet+eye;p.x=x;p.z=z;return;
+        }
         if(!blocked(x,feet,z)){p.x=x;p.z=z;return;}
         if(grounded){
             float step=support(x,z,feet+.23f);

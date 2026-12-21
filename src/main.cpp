@@ -70,13 +70,68 @@ void sphere(){
     }
 }
 constexpr int groundHalfExtent=50;
+
+// Compact, rounded grassy hills. Their slopes taper to zero before reaching
+// the house, shrine, stone road or central animal meadow.
+struct TerrainHill {float x,z,rx,rz,height;};
+constexpr TerrainHill terrainHills[]={
+    {-27.f,-20.f,17.f,14.f,5.2f},
+    {31.f,-22.f,15.f,14.f,5.8f},
+    {-30.f,24.f,17.f,19.f,4.2f},
+    {33.f,30.f,13.f,15.f,3.8f},
+    {0.f,-36.f,15.f,11.f,4.5f},
+    {-21.f,0.f,10.f,8.f,2.7f}
+};
+float terrainProfile(float x,float z){
+    float y=0.f;
+    for(const auto& hill:terrainHills){
+        float u=(x-hill.x)/hill.rx,v=(z-hill.z)/hill.rz;
+        float r2=u*u+v*v;
+        if(r2<1.f){
+            float t=1.f-r2;
+            y+=hill.height*t*t;
+        }
+    }
+    return y;
+}
+V terrainVertex(int x,int z){
+    return {float(x),terrainProfile(float(x),float(z)),float(z)};
+}
+// Interpolate the exact two triangles used by ground(), rather than the
+// analytic hill, so the walking surface always matches the visible mesh.
+float terrainHeight(float x,float z){
+    if(x< -groundHalfExtent||x>groundHalfExtent||
+       z< -groundHalfExtent||z>groundHalfExtent)return 0.f;
+    int ix=std::min(int(std::floor(x)),groundHalfExtent-1);
+    int iz=std::min(int(std::floor(z)),groundHalfExtent-1);
+    float u=x-ix,v=z-iz;
+    float a=terrainProfile(float(ix),float(iz));
+    float c=terrainProfile(float(ix+1),float(iz+1));
+    if(u<=v){
+        float b=terrainProfile(float(ix),float(iz+1));
+        return a*(1-v)+b*(v-u)+c*u;
+    }
+    float d=terrainProfile(float(ix+1),float(iz));
+    return a*(1-u)+c*v+d*(u-v);
+}
+V terrainNormal(int x,int z){
+    float dx=terrainProfile(float(x+1),float(z))-terrainProfile(float(x-1),float(z));
+    float dz=terrainProfile(float(x),float(z+1))-terrainProfile(float(x),float(z-1));
+    float len=std::sqrt(dx*dx+4.f+dz*dz);
+    return {-dx/len,2.f/len,-dz/len};
+}
 void ground(){
-    
+    // Shared smooth normals at grid corners keep the hills rounded in lighting.
+    auto vertex=[](int x,int z,V tint){
+        sceneVertices.push_back({terrainVertex(x,z),terrainNormal(x,z),tint});
+    };
     for(int x=-groundHalfExtent;x<groundHalfExtent;++x)for(int z=-groundHalfExtent;z<groundHalfExtent;++z){
         unsigned h=(unsigned)(x+30)*73856093u ^ (unsigned)(z+30)*19349663u;
-        float k=float(h%100)/100;
-        meshColor(.20f+.07f*k,.43f+.12f*k,.14f+.04f*k);
-        quad({float(x),0,float(z)},{float(x),0,float(z+1)},{float(x+1),0,float(z+1)},{float(x+1),0,float(z)});
+        float k=float(h%100)/100.f;
+        float hillShade=1.f+.035f*terrainProfile(x+.5f,z+.5f);
+        V tint{(.20f+.07f*k)*hillShade,(.43f+.12f*k)*hillShade,(.14f+.04f*k)*hillShade};
+        vertex(x,z,tint);vertex(x,z+1,tint);vertex(x+1,z+1,tint);
+        vertex(x,z,tint);vertex(x+1,z+1,tint);vertex(x+1,z,tint);
     }
 }
 #include "house.inc"
@@ -314,15 +369,36 @@ bool raycastWorld(V origin,V direction,const std::vector<Block>& blocks,size_t i
     if(rayBlock(origin,direction,door,best,doorT,doorN)){
         best=doorT;hitNormal=doorN;found=true;
     }
-    // The outdoor terrain is a flat y=0 surface.
-    if(direction.y< -1e-7f){
-        float t=-origin.y/direction.y;
-        if(t>0.f&&t<best){
-            float x=origin.x+direction.x*t,z=origin.z+direction.z*t;
-            if(x>=-groundHalfExtent&&x<=groundHalfExtent&&z>=-groundHalfExtent&&z<=groundHalfExtent){
-                best=t;hitNormal={0,1,0};found=true;
-            }
-        }
+    // Intersect the same terrain triangles rendered by ground().
+    // Limit the cells to the horizontal bounds of the remaining ray.
+    V end=plus(origin,times(direction,best));
+    int x0=std::max(-groundHalfExtent,int(std::floor(std::min(origin.x,end.x))));
+    int x1=std::min(groundHalfExtent-1,int(std::floor(std::max(origin.x,end.x))));
+    int z0=std::max(-groundHalfExtent,int(std::floor(std::min(origin.z,end.z))));
+    int z1=std::min(groundHalfExtent-1,int(std::floor(std::max(origin.z,end.z))));
+    // A ray exactly on the positive edge still intersects its last grid cell.
+    if(x0==groundHalfExtent)x0=groundHalfExtent-1;
+    if(z0==groundHalfExtent)z0=groundHalfExtent-1;
+    auto dot=[](V a,V b){return a.x*b.x+a.y*b.y+a.z*b.z;};
+    auto terrainHit=[&](V a,V b,V c){
+        V e1=sub(b,a),e2=sub(c,a),p=cross(direction,e2);
+        float det=dot(e1,p);
+        if(std::abs(det)<1e-7f)return;
+        float inv=1.f/det;
+        V s=sub(origin,a);
+        float u=dot(s,p)*inv;
+        if(u< -1e-5f||u>1.00001f)return;
+        V q=cross(s,e1);
+        float v=dot(direction,q)*inv;
+        if(v< -1e-5f||u+v>1.00001f)return;
+        float t=dot(e2,q)*inv;
+        if(t<=0.f||t>=best)return;
+        best=t;hitNormal=unit(cross(e1,e2));found=true;
+    };
+    for(int x=x0;x<=x1;++x)for(int z=z0;z<=z1;++z){
+        V a=terrainVertex(x,z),b=terrainVertex(x,z+1);
+        V c=terrainVertex(x+1,z+1),d=terrainVertex(x+1,z);
+        terrainHit(a,b,c);terrainHit(a,c,d);
     }
     if(found)hitPos=plus(origin,times(direction,best));
     return found;
@@ -388,7 +464,11 @@ void leafCluster(V c,V size,unsigned seed){
     }
 }
 void makeTree(float x,float z,float s,unsigned seed){
-    meshPush();meshTranslate(x,0,z);meshScale(s,s,s);
+    // Sink the trunk base into the uphill edge so trees never float on slopes.
+    float base=terrainHeight(x,z);
+    for(float dx:{-.30f*s,.30f*s})for(float dz:{-.30f*s,.30f*s})
+        base=std::min(base,terrainHeight(x+dx,z+dz));
+    meshPush();meshTranslate(x,base,z);meshScale(s,s,s);
     branchMesh({0,0,0},{.08f,2.7f,0},.30f,.19f);
     branchMesh({.08f,2.7f,0},{.22f,4.6f,.10f},.19f,.07f);
     for(int i=0;i<5;++i){
@@ -400,7 +480,7 @@ void makeTree(float x,float z,float s,unsigned seed){
     leafCluster({.2f,4.8f,.1f},{1.35f,1.5f,1.35f},seed+77u);
     meshPop();
     // Reuse existing collision blocks; add only after house mesh is baked.
-    house.push_back({x-.30f*s,0,z-.30f*s,.60f*s,2.7f*s,.60f*s,.43f,.26f,.13f,true});
+    house.push_back({x-.30f*s,base,z-.30f*s,.60f*s,2.7f*s,.60f*s,.43f,.26f,.13f,true});
 }
 void drawTrees(){
     makeTree(-5,6,1.0f,17);
@@ -872,7 +952,7 @@ int main(int,char**){
         float dx=(std::sin(a)*f+std::cos(a)*s)*speed,dz=(-std::cos(a)*f+std::sin(a)*s)*speed;
         if(fly){
             pos.x+=dx;pos.z+=dz;
-            pos.y=std::max(.2f,pos.y+5*dt*(float(k[SDL_SCANCODE_SPACE])-float(k[SDL_SCANCODE_LCTRL])));
+            pos.y=std::max(terrainHeight(pos.x,pos.z)+.2f,pos.y+5*dt*(float(k[SDL_SCANCODE_SPACE])-float(k[SDL_SCANCODE_LCTRL])));
         }else{
             // Walking stays on visible terrain; free-flight mode remains unrestricted.
             constexpr float edge=groundHalfExtent-radius;
