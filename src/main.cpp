@@ -1024,7 +1024,7 @@ int main(int,char**){
     float cowX=-3.5f,cowZ=-5.5f,cowYaw=0,cowPhase=0,cowGait=0;
     makeCow(cowX,cowZ);
     size_t cowCollider=house.size();
-    house.push_back({cowX-.78f,0,cowZ-1.45f,1.56f,2.45f,2.90f,0,0,0,true});
+    house.push_back({cowX-.78f,0,cowZ-1.45f,1.56f,2.45f,3.50f,0,0,0,true});
     // Resolve assets relative to the executable, then the current directory.
     std::string modelPath=std::string(SDL_GetBasePath()?SDL_GetBasePath():"")+"assets/models/medieval_cart.glb";
     if(!loadGLB(modelPath.c_str(),0,0,5.0f,1.0f))
@@ -1219,7 +1219,7 @@ int main(int,char**){
         if(sheepDistance<.45f&&sheepPause<=0.f){sheepPause=1.2f+animalRandom()*3.2f;chooseTarget(6.5f,3.5f,17.f,sheepTargetX,sheepTargetZ);}
         bool sheepWalking=sheepPause<=0.f&&sheepDistance>=.45f;
         if(sheepWalking){float step=std::min(sheepDistance,1.05f*animalDt),nx=actualX+sheepDx/sheepDistance*step,nz=actualZ+sheepDz/sheepDistance*step;Block candidate=house[sheepCollider];candidate.x=nx-1.1f;candidate.z=nz-.65f;bool blockedAnimal=false;for(size_t bi=0;bi<house.size();++bi){if(bi==sheepCollider||bi==cowCollider||bi==zombieCollider)continue;const auto& b=house[bi];if(b.solid&&b.y<1.5f&&candidate.x<b.x+b.w&&candidate.x+candidate.w>b.x&&candidate.z<b.z+b.d&&candidate.z+candidate.d>b.z){blockedAnimal=true;break;}}if(!blockedAnimal&&std::abs(nx)<groundHalfExtent-2&&std::abs(nz)<groundHalfExtent-2){actualX=nx;actualZ=nz;house[sheepCollider]=candidate;}else{chooseTarget(6.5f,3.5f,17.f,sheepTargetX,sheepTargetZ);sheepPause=.5f;}}
-        if(sheepWalking&&sheepDistance>.001f)actualYaw=std::atan2(sheepDx,-sheepDz);
+        if(sheepWalking&&sheepDistance>.001f)actualYaw=std::atan2(sheepDx,sheepDz);
         float gait=sheepWalking?std::sin(sheepTime*8.f)*.55f:0.f;
         // Cow explores its own larger meadow patch with independent random turns.
         cowPause=std::max(0.f,cowPause-animalDt);
@@ -1227,7 +1227,7 @@ int main(int,char**){
         if(cdist<.65f&&cowPause<=0.f){cowPause=2.f+animalRandom()*4.f;chooseTarget(-3.5f,-5.5f,21.f,cowTargetX,cowTargetZ);}
         bool cowWalking=cowPause<=0.f&&cdist>=.65f;
         if(cowWalking){float step=std::min(cdist,.72f*animalDt),nx=cowX+cdx/cdist*step,nz=cowZ+cdz/cdist*step;Block candidate=house[cowCollider];candidate.x=nx-.78f;candidate.z=nz-1.45f;bool blockedAnimal=false;for(size_t bi=0;bi<house.size();++bi){if(bi==cowCollider||bi==sheepCollider||bi==zombieCollider)continue;const auto& b=house[bi];if(b.solid&&b.y<2.1f&&candidate.x<b.x+b.w&&candidate.x+candidate.w>b.x&&candidate.z<b.z+b.d&&candidate.z+candidate.d>b.z){blockedAnimal=true;break;}}if(!blockedAnimal&&std::abs(nx)<groundHalfExtent-3&&std::abs(nz)<groundHalfExtent-3){cowX=nx;cowZ=nz;house[cowCollider].x=nx-.78f;house[cowCollider].z=nz-1.45f;}else{chooseTarget(-3.5f,-5.5f,21.f,cowTargetX,cowTargetZ);cowPause=1.f;}}
-        if(cowWalking&&cdist>.001f)cowYaw=std::atan2(cdx,-cdz);
+        if(cowWalking&&cdist>.001f)cowYaw=std::atan2(cdx,cdz);
         cowGait+=((cowWalking?1.f:0.f)-cowGait)*std::min(1.f,animalDt*5.f);
         cowPhase+=cowWalking?animalDt*5.f:0.f;
         logTime+=animalDt;
