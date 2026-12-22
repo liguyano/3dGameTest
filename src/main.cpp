@@ -1267,6 +1267,7 @@ int main(int,char**){
                 if(e.key.scancode==SDL_SCANCODE_F)flashlightOn=!flashlightOn;
                 if(e.key.scancode==SDL_SCANCODE_H){seatedOnSofa=false;seatTransition=false;float floor=terrainHeight(HX,HZ+8);pos={HX,floor+eye+.04f,HZ+8};yaw=0;pitch=0;vy=0;grounded=true;}
                 if(e.key.scancode==SDL_SCANCODE_F2){seatedOnSofa=false;seatTransition=false;fly=!fly;vy=0; if(!fly){float floor=terrainHeight(HX,HZ+8);pos={HX,floor+eye+.08f,HZ+8};yaw=0;pitch=0;grounded=true;}}
+                if(e.key.scancode==SDL_SCANCODE_F3){seatedOnSofa=false;seatTransition=false;fly=false;float floor=terrainHeight(pos.x,pos.z);pos.y=floor+eye+.08f;vy=0;grounded=true;}
                 if(e.key.scancode==SDL_SCANCODE_E&&!seatTransition){
                     if(seatedOnSofa){
                         // Smoothly rise and return to the exact approach position.
@@ -1384,7 +1385,7 @@ int main(int,char**){
         const V beforeMove=pos;
         if(fly){
             pos.x+=dx;pos.z+=dz;
-            pos.y=std::max(terrainHeight(pos.x,pos.z)+.2f,pos.y+5*dt*(float(k[SDL_SCANCODE_SPACE])-float(k[SDL_SCANCODE_LCTRL])));
+            pos.y=std::max(terrainHeight(pos.x,pos.z)+eye+.20f,pos.y+5*dt*(float(k[SDL_SCANCODE_SPACE])-float(k[SDL_SCANCODE_LCTRL])));
         }else{
             // Walking stays on visible terrain; free-flight mode remains unrestricted.
             constexpr float edge=groundHalfExtent-radius;
