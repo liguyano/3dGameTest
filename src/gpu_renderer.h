@@ -760,10 +760,23 @@ public:
         lightUp={lightUp.x/upLength,lightUp.y/upLength,lightUp.z/upLength};
         V shadowCenterWorld{HX,5.f,HZ};
         constexpr float shadowRadius=48.f,shadowDepthRange=100.f;
+        // Snap the light-space shadow origin to shadow-map texels. This prevents
+        // sub-texel projection changes from making static shadows shimmer/jump.
+        constexpr float shadowMapResolution=2048.f;
+        const float shadowWorldTexel=(2.f*shadowRadius)/shadowMapResolution;
+        const float centerLightX=shadowCenterWorld.x*lightRight.x+shadowCenterWorld.y*lightRight.y+shadowCenterWorld.z*lightRight.z;
+        const float centerLightY=shadowCenterWorld.x*lightUp.x+shadowCenterWorld.y*lightUp.y+shadowCenterWorld.z*lightUp.z;
+        const float snappedLightX=std::floor(centerLightX/shadowWorldTexel+.5f)*shadowWorldTexel;
+        const float snappedLightY=std::floor(centerLightY/shadowWorldTexel+.5f)*shadowWorldTexel;
+        const float snapX=snappedLightX-centerLightX;
+        const float snapY=snappedLightY-centerLightY;
+        shadowCenterWorld.x+=lightRight.x*snapX+lightUp.x*snapY;
+        shadowCenterWorld.y+=lightRight.y*snapX+lightUp.y*snapY;
+        shadowCenterWorld.z+=lightRight.z*snapX+lightUp.z*snapY;
         float shadowData[5][4]={{shadowCenterWorld.x,shadowCenterWorld.y,shadowCenterWorld.z,1},
             {lightRight.x,lightRight.y,lightRight.z,0},{lightUp.x,lightUp.y,lightUp.z,0},
             {lightForward.x,lightForward.y,lightForward.z,0},
-            {1.f/shadowRadius,1.f/shadowDepthRange,.0015f,1.f/2048.f}};
+            {1.f/shadowRadius,1.f/shadowDepthRange,.0022f,1.f/shadowMapResolution}};
         float shadowCamera[48+grassContactCount*4];std::memcpy(shadowCamera,camera,sizeof(camera));
         shadowCamera[0]=shadowCenterWorld.x;shadowCamera[1]=shadowCenterWorld.y;shadowCamera[2]=shadowCenterWorld.z;
         shadowCamera[4]=lightRight.x;shadowCamera[5]=lightRight.y;shadowCamera[6]=lightRight.z;
