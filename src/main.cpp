@@ -1439,7 +1439,7 @@ int main(int,char**){
         // Unlike a HUD marker, it moves with the sun and leaves the view when the
         // player turns away. The camera-space vertex path only performs projection.
         if(!settingsOpen&&!inventory.open){
-            const float sunAngle=waterTime*.012f;
+            const float sunAngle=sheepTime*.012f;
             V sunDir{-.48f+.10f*std::sin(sunAngle),.82f,.42f+.08f*std::cos(sunAngle)};
             float sunLen=std::sqrt(sunDir.x*sunDir.x+sunDir.y*sunDir.y+sunDir.z*sunDir.z);
             sunDir={sunDir.x/sunLen,sunDir.y/sunLen,sunDir.z/sunLen};
