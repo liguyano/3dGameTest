@@ -1457,8 +1457,8 @@ int main(int,char**){
                 constexpr float clipRadius=.026f;
                 const float aspect=uiH>0?float(uiW)/float(uiH):16.f/9.f;
                 const float projX=1.7320508f/aspect;
-                const float centerX=sunRight/sunForward;
-                const float centerY=sunUp/sunForward;
+                const float centerX=0.f;
+                const float centerY=0.f;
                 const float radiusX=clipRadius/projX;
                 const float radiusY=clipRadius/1.7320508f;
                 const float lowSun=1.f-std::clamp(sunDir.y/.42f,0.f,1.f);
@@ -1467,10 +1467,11 @@ int main(int,char**){
                 V rimColor{.52f,.72f,.88f}; // blends softly into the daytime sky
                 // Build a camera-facing billboard in world space, far away from the player.
                 // It is rendered with depth testing, so nearby buildings and terrain hide it.
-                const V sunCenter{pos.x+sunDir.x*420.f,pos.y+sunDir.y*420.f,pos.z+sunDir.z*420.f};
+                constexpr float sunDistance=120.f; // inside the camera far plane (150)
+                const V sunCenter{pos.x+sunDir.x*sunDistance,pos.y+sunDir.y*sunDistance,pos.z+sunDir.z*sunDistance};
                 const V billboardRight{camRight.x,camRight.y,camRight.z};
                 const V billboardUp{camUp.x,camUp.y,camUp.z};
-                const float worldRadius=7.5f;
+                const float worldRadius=60.f;
                 auto addVertex=[&](float x,float y,V color){
                     V p{sunCenter.x+billboardRight.x*x*worldRadius+billboardUp.x*y*worldRadius,
                         sunCenter.y+billboardRight.y*x*worldRadius+billboardUp.y*y*worldRadius,
