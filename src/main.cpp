@@ -1407,11 +1407,18 @@ int main(int,char**){
             }
         }
         float walked=std::hypot(pos.x-beforeMove.x,pos.z-beforeMove.z);
-        // Drive shadow gait from actual horizontal movement, independent of brief grounded-state flicker.
-        float walkSpeed=walked/std::max(dt,.0001f);
-        float targetBlend=(!fly&&walked>.0005f)?std::clamp(walkSpeed/2.8f,0.f,1.f):0.f;
-        playerWalkBlend+=std::clamp(targetBlend-playerWalkBlend,-10.f*dt,10.f*dt);
-        if(walked>.0005f)playerWalkPhase=std::fmod(playerWalkPhase+walked*2*pi/1.35f,2*pi);
+        // Ignore collision jitter and cap displacement spikes so the shadow
+        // gait only responds to intentional, smooth player movement.
+        float safeDt=std::clamp(dt,1.f/240.f,1.f/20.f);
+        float rawWalkSpeed=walked/safeDt;
+        float walkSpeed=std::clamp(rawWalkSpeed,0.f,3.2f);
+        bool reallyWalking=!fly && walked>0.0025f && walkSpeed>0.22f;
+        float targetBlend=reallyWalking?std::clamp((walkSpeed-.22f)/1.8f,0.f,1.f):0.f;
+        playerWalkBlend+=std::clamp(targetBlend-playerWalkBlend,-4.5f*safeDt,4.5f*safeDt);
+        if(reallyWalking){
+            float phaseRate=(walkSpeed/1.35f)*2*pi;
+            playerWalkPhase=std::fmod(playerWalkPhase+phaseRate*safeDt,2*pi);
+        }
         playerGait=std::sin(playerWalkPhase)*playerWalkBlend;
         }else{playerWalkBlend=0.f;}
         if(zombieLoaded){
