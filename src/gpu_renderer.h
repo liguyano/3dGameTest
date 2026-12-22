@@ -715,7 +715,7 @@ public:
         float scale=1/std::tan(60.f*pi/360.f);
         float camera[52+grassContactCount*4]={pos.x,pos.y,pos.z,0,cy,0,sy,0,
             -sy*sp,cp,cy*sp,0,sy*cp,sp,-cy*cp,0,
-            scale*float(h)/float(w),scale,f/(f-n),-n*f/(f-n),sheepX,3.5f,sheepYaw,1,0,0,0,gait,swingPhase,float(attackType),doorAngle,0,zx,zz,zy,zg,kick,reloadPose,flashCount?1.f:0.f,waterTime};
+            scale*float(h)/float(w),scale,f/(f-n),-n*f/(f-n),sheepX,sheepZ,sheepYaw,1,0,0,0,gait,swingPhase,float(attackType),doorAngle,0,zx,zz,zy,zg,kick,reloadPose,flashCount?1.f:0.f,waterTime};
         camera[40]=pos.x;camera[41]=pos.z;camera[42]=yaw*pi/180.f;camera[43]=pos.y-1.65f;
         camera[44]=playerGait;camera[45]=0;camera[46]=0;camera[47]=0;
         camera[48]=cowX;camera[49]=cowZ;camera[50]=cowYaw;camera[51]=cowGait;
