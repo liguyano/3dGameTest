@@ -41,7 +41,9 @@ cbuffer ShadowMatrices : register(b1, space1) {
     float4 shadowParams; // inverse radius, inverse depth range, bias, texel size
 };
 Texture2D<float> shadowMap : register(t0, space2);
+Texture2D<float> flashlightShadowMap : register(t1, space2);
 SamplerState shadowSampler : register(s0, space2);
+SamplerState flashlightShadowSampler : register(s1, space2);
 cbuffer Lighting : register(b0, space3) {
     float4 houseOrigin;
     float4 viewer;
@@ -51,6 +53,11 @@ cbuffer Lighting : register(b0, space3) {
     float4 lampBlockMin[192];
     float4 lampBlockMax[192];
     float4 flashlightDirection; // world-space beam direction and enabled flag
+    float4 flashlightShadowCenter;
+    float4 flashlightShadowRight;
+    float4 flashlightShadowUp;
+    float4 flashlightShadowForward;
+    float4 flashlightShadowParams; // inverse radius, inverse depth range, bias, enabled
 };
 struct VSInput { float3 pos:TEXCOORD0; float3 normal:TEXCOORD1; float3 color:TEXCOORD2; float part:TEXCOORD3; };
 struct VSOutput { float4 pos:SV_Position; float3 normal:TEXCOORD0; float3 color:TEXCOORD1; float alpha:TEXCOORD2; float3 surface:TEXCOORD3; float4 shadowPos:TEXCOORD4; nointerpolation int material:TEXCOORD5; };
@@ -394,8 +401,20 @@ float4 PSMain(VSOutput i):SV_Target0 {
     float flashCone=smoothstep(.91,.97,dot(flashRay,flashDirection));
     float flashRange=saturate(1-flashDistance/26.f);
     float flashFacing=.22+.78*saturate(dot(normalWS,-flashDirection));
+    float3 flashShadowRel=i.surface-flashlightShadowCenter.xyz;
+    float3 flashShadowCoord=float3(
+        dot(flashShadowRel,flashlightShadowRight.xyz)*flashlightShadowParams.x,
+        dot(flashShadowRel,flashlightShadowUp.xyz)*flashlightShadowParams.x,
+        dot(flashShadowRel,flashlightShadowForward.xyz)*flashlightShadowParams.y+.5);
+    float flashShadow=1.0;
+    if(flashlightDirection.w>.5 && flashlightShadowParams.w>.5 &&
+       all(abs(flashShadowCoord.xy)<=1.0) && flashShadowCoord.z>=0.0 && flashShadowCoord.z<=1.0){
+        float2 flashUv=float2(flashShadowCoord.x*.5+.5,.5-flashShadowCoord.y*.5);
+        float storedFlash=flashlightShadowMap.SampleLevel(flashlightShadowSampler,flashUv,0);
+        flashShadow=(flashShadowCoord.z-flashlightShadowParams.z<=storedFlash)?1.0:.22;
+    }
     float3 flashlightContribution=albedo*float3(1.0,.94,.82)*
-        (flashlightDirection.w*flashCone*flashRange*flashRange*2.8*flashFacing);
+        (flashlightDirection.w*flashCone*flashRange*flashRange*2.8*flashFacing*flashShadow);
     float3 p=i.surface-houseOrigin.xyz;
     if(i.material==-1 || abs(p.x)>4.81 || p.z< -4.81 || p.z>6.56 || p.y>6.12)
         return float4(saturate(daylight+flashlightContribution),1);
@@ -448,6 +467,7 @@ class GpuRenderer {
     static constexpr Uint32 uiCapacity=120000*sizeof(Vertex);
     SDL_GPUTexture* depth=nullptr;
     SDL_GPUTexture* shadowMapTexture=nullptr;
+    SDL_GPUTexture* flashlightShadowMapTexture=nullptr;
     SDL_GPUSampler* shadowSamplerObject=nullptr;
     SDL_GPUGraphicsPipeline* shadowPipeline=nullptr;
     SDL_GPUGraphicsPipeline* solid=nullptr;
@@ -479,7 +499,7 @@ class GpuRenderer {
         info.format=SDL_GPU_SHADERFORMAT_DXBC;
         info.stage=vertex?SDL_GPU_SHADERSTAGE_VERTEX:SDL_GPU_SHADERSTAGE_FRAGMENT;
         info.num_uniform_buffers=vertex?2:(shadowFragment?0:1);
-        info.num_samplers=(!vertex&&!shadowFragment)?1:0;
+        info.num_samplers=(!vertex&&!shadowFragment)?2:0;
         SDL_GPUShader* shader=SDL_CreateGPUShader(device,&info);
         bytecode->Release();
         return shader;
@@ -573,6 +593,7 @@ public:
         SDL_WaitForGPUIdle(device);
         if(depth)SDL_ReleaseGPUTexture(device,depth);
         if(shadowMapTexture)SDL_ReleaseGPUTexture(device,shadowMapTexture);
+        if(flashlightShadowMapTexture)SDL_ReleaseGPUTexture(device,flashlightShadowMapTexture);
         if(shadowSamplerObject)SDL_ReleaseGPUSampler(device,shadowSamplerObject);
         if(shadowPipeline)SDL_ReleaseGPUGraphicsPipeline(device,shadowPipeline);
         if(vertices)SDL_ReleaseGPUBuffer(device,vertices);
@@ -603,6 +624,8 @@ public:
         SDL_GPUTextureCreateInfo sm{};sm.type=SDL_GPU_TEXTURETYPE_2D;sm.format=depthFormat;sm.usage=shadowUsage;
         sm.width=2048;sm.height=2048;sm.layer_count_or_depth=1;sm.num_levels=1;sm.sample_count=SDL_GPU_SAMPLECOUNT_1;
         shadowMapTexture=SDL_CreateGPUTexture(device,&sm);if(!shadowMapTexture){SDL_Log("Shadow map texture creation failed: %s",SDL_GetError());return false;}
+        sm.width=1024;sm.height=1024;
+        flashlightShadowMapTexture=SDL_CreateGPUTexture(device,&sm);if(!flashlightShadowMapTexture){SDL_Log("Flashlight shadow map creation failed: %s",SDL_GetError());return false;}
         SDL_GPUSamplerCreateInfo si{};si.min_filter=SDL_GPU_FILTER_NEAREST;si.mag_filter=SDL_GPU_FILTER_NEAREST;
         si.mipmap_mode=SDL_GPU_SAMPLERMIPMAPMODE_NEAREST;si.address_mode_u=SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
         si.address_mode_v=SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;si.address_mode_w=SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
@@ -786,15 +809,61 @@ public:
         SDL_DrawGPUPrimitives(shadowPass,sheepCount,1,sheepStart,0);
         SDL_DrawGPUPrimitives(shadowPass,playerShadowCount,1,playerShadowStart,0);
         SDL_EndGPURenderPass(shadowPass);
+        // A separate perspective shadow pass follows the player's flashlight.
+        if(flashlightOn){
+            V flashDir{std::sin(yaw*pi/180.f)*std::cos(pitch*pi/180.f),
+                       std::sin(pitch*pi/180.f),
+                       -std::cos(yaw*pi/180.f)*std::cos(pitch*pi/180.f)};
+            V flashForward=flashDir,flashWorldUp{0,1,0};
+            V flashRight=cross(flashWorldUp,flashForward);
+            float fr=std::sqrt(flashRight.x*flashRight.x+flashRight.y*flashRight.y+flashRight.z*flashRight.z);
+            if(fr<.001f){flashWorldUp={0,0,1};flashRight=cross(flashWorldUp,flashForward);fr=std::sqrt(flashRight.x*flashRight.x+flashRight.y*flashRight.y+flashRight.z*flashRight.z);}
+            flashRight={flashRight.x/fr,flashRight.y/fr,flashRight.z/fr};
+            V flashUp=cross(flashForward,flashRight);
+            float fu=std::sqrt(flashUp.x*flashUp.x+flashUp.y*flashUp.y+flashUp.z*flashUp.z);
+            flashUp={flashUp.x/fu,flashUp.y/fu,flashUp.z/fu};
+            constexpr float flashRadius=15.f,flashDepth=28.f;
+            float flashShadowData[5][4]={{pos.x,pos.y,pos.z,1},
+                {flashRight.x,flashRight.y,flashRight.z,0},
+                {flashUp.x,flashUp.y,flashUp.z,0},
+                {flashForward.x,flashForward.y,flashForward.z,0},
+                {1.f/flashRadius,1.f/flashDepth,.0025f,1.f/1024.f}};
+            float flashCamera[52+grassContactCount*4];std::memcpy(flashCamera,camera,sizeof(camera));
+            flashCamera[0]=pos.x;flashCamera[1]=pos.y;flashCamera[2]=pos.z;
+            flashCamera[4]=flashRight.x;flashCamera[5]=flashRight.y;flashCamera[6]=flashRight.z;
+            flashCamera[8]=flashUp.x;flashCamera[9]=flashUp.y;flashCamera[10]=flashUp.z;
+            flashCamera[12]=flashForward.x;flashCamera[13]=flashForward.y;flashCamera[14]=flashForward.z;
+            // Perspective cone projection: 60-degree vertical field of view.
+            flashCamera[16]=1.7320508f/flashRadius;flashCamera[17]=1.7320508f/flashRadius;
+            flashCamera[18]=flashDepth;flashCamera[19]=0.f;
+            SDL_PushGPUVertexUniformData(cmd,0,flashCamera,sizeof(flashCamera));
+            SDL_PushGPUVertexUniformData(cmd,1,flashShadowData,sizeof(flashShadowData));
+            SDL_GPUDepthStencilTargetInfo flashDepthTarget{};flashDepthTarget.texture=flashlightShadowMapTexture;
+            flashDepthTarget.clear_depth=1.f;flashDepthTarget.load_op=SDL_GPU_LOADOP_CLEAR;
+            flashDepthTarget.store_op=SDL_GPU_STOREOP_STORE;flashDepthTarget.cycle=true;
+            flashDepthTarget.stencil_load_op=SDL_GPU_LOADOP_DONT_CARE;
+            flashDepthTarget.stencil_store_op=SDL_GPU_STOREOP_DONT_CARE;
+            auto* flashPass=SDL_BeginGPURenderPass(cmd,nullptr,0,&flashDepthTarget);
+            if(!flashPass){SDL_Log("Flashlight shadow pass failed: %s",SDL_GetError());SDL_CancelGPUCommandBuffer(cmd);return false;}
+            SDL_BindGPUGraphicsPipeline(flashPass,shadowPipeline);
+            SDL_BindGPUVertexBuffers(flashPass,0,&shadowBinding,1);
+            SDL_DrawGPUPrimitives(flashPass,sheepStart-groundCount,1,groundCount,0);
+            SDL_DrawGPUPrimitives(flashPass,doorCount,1,staticCount,0);
+            SDL_DrawGPUPrimitives(flashPass,sheepCount,1,sheepStart,0);
+            SDL_DrawGPUPrimitives(flashPass,playerShadowCount,1,playerShadowStart,0);
+            SDL_EndGPURenderPass(flashPass);
+        }
         SDL_PushGPUVertexUniformData(cmd,0,camera,sizeof(camera));
         SDL_PushGPUVertexUniformData(cmd,1,shadowData,sizeof(shadowData));
-        SDL_GPUTextureSamplerBinding sunShadowBinding{};sunShadowBinding.texture=shadowMapTexture;sunShadowBinding.sampler=shadowSamplerObject;
+        SDL_GPUTextureSamplerBinding shadowBindings[2]{};
+        shadowBindings[0].texture=shadowMapTexture;shadowBindings[0].sampler=shadowSamplerObject;
+        shadowBindings[1].texture=flashlightShadowMapTexture;shadowBindings[1].sampler=shadowSamplerObject;
         SDL_GPUColorTargetInfo color{};color.texture=back;
         color.clear_color={.025f+.505f*dayBlend+.30f*twilight,.035f+.745f*dayBlend-.22f*twilight,.09f+.86f*dayBlend-.35f*twilight,1};color.load_op=SDL_GPU_LOADOP_CLEAR;color.store_op=SDL_GPU_STOREOP_STORE;
         SDL_GPUDepthStencilTargetInfo d{};d.texture=depth;d.clear_depth=1;
         d.load_op=SDL_GPU_LOADOP_CLEAR;d.store_op=SDL_GPU_STOREOP_DONT_CARE;
         d.stencil_load_op=SDL_GPU_LOADOP_DONT_CARE;d.stencil_store_op=SDL_GPU_STOREOP_DONT_CARE;d.cycle=true;
-        float lighting[404][4]={{HX,0,HZ,0},{pos.x,pos.y,pos.z,0}};
+        float lighting[409][4]={{HX,0,HZ,0},{pos.x,pos.y,pos.z,0}};
         for(int i=0;i<8;++i){
             auto& l=lighting[i+2];
             l[0]=houseLamps[i].x;l[1]=houseLamps[i].y+.29f;l[2]=houseLamps[i].z;
@@ -806,6 +875,20 @@ public:
         lighting[403][1]=std::sin(flashPitch);
         lighting[403][2]=-std::cos(flashYaw)*std::cos(flashPitch);
         lighting[403][3]=flashlightOn?1.f:0.f;
+        V flashDir{std::sin(flashYaw)*std::cos(flashPitch),std::sin(flashPitch),-std::cos(flashYaw)*std::cos(flashPitch)};
+        V flashRight=cross(V{0,1,0},flashDir);
+        float flashRightLen=std::sqrt(flashRight.x*flashRight.x+flashRight.y*flashRight.y+flashRight.z*flashRight.z);
+        if(flashRightLen<.001f){flashRight=cross(V{0,0,1},flashDir);flashRightLen=std::sqrt(flashRight.x*flashRight.x+flashRight.y*flashRight.y+flashRight.z*flashRight.z);}
+        flashRight={flashRight.x/flashRightLen,flashRight.y/flashRightLen,flashRight.z/flashRightLen};
+        V flashUp=cross(flashDir,flashRight);
+        float flashUpLen=std::sqrt(flashUp.x*flashUp.x+flashUp.y*flashUp.y+flashUp.z*flashUp.z);
+        flashUp={flashUp.x/flashUpLen,flashUp.y/flashUpLen,flashUp.z/flashUpLen};
+        lighting[404][0]=pos.x;lighting[404][1]=pos.y;lighting[404][2]=pos.z;
+        lighting[405][0]=flashRight.x;lighting[405][1]=flashRight.y;lighting[405][2]=flashRight.z;
+        lighting[406][0]=flashUp.x;lighting[406][1]=flashUp.y;lighting[406][2]=flashUp.z;
+        lighting[407][0]=flashDir.x;lighting[407][1]=flashDir.y;lighting[407][2]=flashDir.z;
+        lighting[408][0]=1.f/15.f;lighting[408][1]=1.f/28.f;
+        lighting[408][2]=.0025f;lighting[408][3]=flashlightOn?1.f:0.f;
         // Select nearby opaque collision proxies for each lamp. All coordinates
         // are house-local, matching the existing indoor lighting shader.
         for(int k=0;k<8;++k){
@@ -841,7 +924,7 @@ public:
         SDL_PushGPUFragmentUniformData(cmd,0,lighting,sizeof(lighting));
         auto* pass=SDL_BeginGPURenderPass(cmd,&color,1,&d);
         SDL_BindGPUGraphicsPipeline(pass,solid);
-        SDL_BindGPUFragmentSamplers(pass,0,&sunShadowBinding,1);
+        SDL_BindGPUFragmentSamplers(pass,0,shadowBindings,2);
         SDL_GPUBufferBinding binding{};binding.buffer=vertices;
         SDL_BindGPUVertexBuffers(pass,0,&binding,1);
         SDL_DrawGPUPrimitives(pass,groundCount,1,0,0);
