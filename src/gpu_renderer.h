@@ -412,7 +412,7 @@ float4 PSMain(VSOutput i):SV_Target0 {
        all(abs(flashShadowCoord.xy)<=1.0) && flashShadowCoord.z>=0.0 && flashShadowCoord.z<=1.0){
         float2 flashUv=float2(flashShadowCoord.x*.5+.5,.5-flashShadowCoord.y*.5);
         float storedFlash=flashlightShadowMap.SampleLevel(flashlightShadowSampler,flashUv,0);
-        flashShadow=(flashShadowCoord.z-flashlightShadowParams.z<=storedFlash)?1.0:.22;
+        flashShadow=(flashShadowCoord.z-0.0015<=storedFlash)?1.0:.08;
     }
     float3 flashlightContribution=albedo*float3(1.0,.94,.82)*
         (flashlightDirection.w*flashCone*flashRange*flashRange*2.8*flashFacing*flashShadow);
@@ -850,6 +850,7 @@ public:
             if(!flashPass){SDL_Log("Flashlight shadow pass failed: %s",SDL_GetError());SDL_CancelGPUCommandBuffer(cmd);return false;}
             SDL_BindGPUGraphicsPipeline(flashPass,shadowPipeline);
             SDL_BindGPUVertexBuffers(flashPass,0,&shadowBinding,1);
+            SDL_DrawGPUPrimitives(flashPass,groundCount,1,0,0);
             SDL_DrawGPUPrimitives(flashPass,sheepStart-groundCount,1,groundCount,0);
             SDL_DrawGPUPrimitives(flashPass,doorCount,1,staticCount,0);
             SDL_DrawGPUPrimitives(flashPass,sheepCount,1,sheepStart,0);
