@@ -1104,6 +1104,12 @@ int main(int,char**){
         }
     }
     Uint32 flashCount=Uint32(sceneVertices.size())-flashStart;
+    // First-person flashlight: a compact dark handle and pale front lens.
+    Uint32 flashlightStart=Uint32(sceneVertices.size());
+    meshPush();meshColor(.075f,.082f,.09f);meshScale(.075f,.075f,.34f);cube();meshPop();
+    meshPush();meshTranslate(0,-.035f,.30f);meshColor(.72f,.78f,.82f);meshScale(.058f,.058f,.045f);cube();meshPop();
+    for(size_t j=flashlightStart;j<sceneVertices.size();++j)sceneVertices[j].part=-7.f;
+    Uint32 flashlightCount=Uint32(sceneVertices.size())-flashlightStart;
     Uint32 playerShadowStart=Uint32(sceneVertices.size());
     appendPlayerShadowProxy(sceneVertices);
     Uint32 playerShadowCount=Uint32(sceneVertices.size())-playerShadowStart;
@@ -1140,7 +1146,7 @@ int main(int,char**){
         {HX-3.30f,HZ+3.22f,-pi*.5f,"desk chair"}
     };
     GrassInteraction grassInteraction;
-    bool running=true,locked=true,wire=false,settingsOpen=false;
+    bool running=true,locked=true,wire=false,settingsOpen=false,flashlightOn=false;
     auto toggleSettings=[&](){settingsOpen=!settingsOpen;locked=!settingsOpen;SDL_SetWindowRelativeMouseMode(w,locked);};
     Inventory inventory;
     int rounds=12,reserve=48;
@@ -1244,6 +1250,7 @@ int main(int,char**){
                 if(sc==SDL_SCANCODE_ESCAPE){toggleSettings();continue;}
                 if(e.key.scancode==SDL_SCANCODE_R&&inventory.rifleEquipped()&&rounds<gameMagazine&&reserve>0&&reloadTime==0)reloadTime=1.2f;
                 if(e.key.scancode==SDL_SCANCODE_F1)wire=!wire;
+                if(e.key.scancode==SDL_SCANCODE_F)flashlightOn=!flashlightOn;
                 if(e.key.scancode==SDL_SCANCODE_H){seatedOnSofa=false;seatTransition=false;pos={HX,eye,HZ+8};yaw=0;pitch=0;vy=0;}
                 if(e.key.scancode==SDL_SCANCODE_F2){seatedOnSofa=false;seatTransition=false;fly=!fly;vy=0; if(!fly){pos={HX,eye,HZ+8};yaw=0;pitch=0;}}
                 if(e.key.scancode==SDL_SCANCODE_E&&!seatTransition){
@@ -1400,9 +1407,10 @@ int main(int,char**){
         const auto& uiMesh=settingsOpen?inventory.drawSettings(uiW,uiH,renderer.sunShadows,renderer.grassTexture,wire,(SDL_GetWindowFlags(w)&SDL_WINDOW_FULLSCREEN)!=0):inventory.draw(uiW,uiH,rounds,reserve,reloadTime>0,hitEffect>0);
         bool showRifle=!settingsOpen&&!inventory.open&&inventory.rifleEquipped()&&rifleCount>0;
         bool showSword=!settingsOpen&&!inventory.open&&inventory.swordEquipped()&&swordCount>0;
+        bool showFlashlight=flashlightOn&&!settingsOpen&&!inventory.open&&!seatedOnSofa;
         bool grassTouching=!fly&&grounded&&std::abs(pos.y-eye-terrainHeight(pos.x,pos.z))<.23f;
         grassInteraction.update(pos,animalDt,grassTouching);
-        if(!renderer.render(pos,yaw,pitch,seatedOnSofa?0.f:playerGait,wire,terrainCount,staticCount,doorCount,doorOpen,sheepStart,sheepCount,playerShadowStart,seatedOnSofa?0u:playerShadowCount,legStart,legCount,actualX,actualZ,actualYaw,gait,uiMesh,swordStart,showSword?swordCount:0,swingTime/swingDuration,attackType,zombieX,zombieZ,zombieYaw,std::sin(zombiePhase)*zombieGait,cowX,cowZ,cowYaw,cowGait*std::sin(cowPhase),rifleStart,showRifle?rifleCount:0,flashStart,showRifle&&shotEffect>.12f?flashCount:0,shotEffect/.18f,reloadTime>0?std::sin(pi*reloadTime/1.2f):0.f,sheepTime,grassInteraction.contacts)){
+        if(!renderer.render(pos,yaw,pitch,seatedOnSofa?0.f:playerGait,wire,terrainCount,staticCount,doorCount,doorOpen,sheepStart,sheepCount,playerShadowStart,seatedOnSofa?0u:playerShadowCount,legStart,legCount,actualX,actualZ,actualYaw,gait,uiMesh,swordStart,showSword?swordCount:0,swingTime/swingDuration,attackType,zombieX,zombieZ,zombieYaw,std::sin(zombiePhase)*zombieGait,cowX,cowZ,cowYaw,cowGait*std::sin(cowPhase),flashlightOn,flashlightStart,showFlashlight?flashlightCount:0,rifleStart,showRifle?rifleCount:0,flashStart,showRifle&&shotEffect>.12f?flashCount:0,shotEffect/.18f,reloadTime>0?std::sin(pi*reloadTime/1.2f):0.f,sheepTime,grassInteraction.contacts)){
             SDL_Log("SDL_GPU rendering failed: %s",SDL_GetError());running=false;
         }
     }
