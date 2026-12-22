@@ -50,6 +50,7 @@ cbuffer Lighting : register(b0, space3) {
     float4 lampBlockCount[8];
     float4 lampBlockMin[192];
     float4 lampBlockMax[192];
+    float4 flashlightDirection; // world-space beam direction and enabled flag
 };
 struct VSInput { float3 pos:TEXCOORD0; float3 normal:TEXCOORD1; float3 color:TEXCOORD2; float part:TEXCOORD3; };
 struct VSOutput { float4 pos:SV_Position; float3 normal:TEXCOORD0; float3 color:TEXCOORD1; float alpha:TEXCOORD2; float3 surface:TEXCOORD3; float4 shadowPos:TEXCOORD4; nointerpolation int material:TEXCOORD5; };
@@ -61,6 +62,11 @@ VSOutput VSMain(VSInput i) {
     o.shadowPos=float4(0,0,1,1);
     float3 worldPos=i.pos;
     float3 normal=i.normal;
+    if(i.part<-6.5){
+        float3 q=i.pos+float3(.43f,-.39f,.72f);
+        o.pos=float4(q.x*projection.x,q.y*projection.y,q.z*projection.z+projection.w,q.z);
+        o.normal=float3(0,0,0);o.color=i.color;return o;
+    }
     if(i.part<-3.5){
         // First-person fictional game prop; no real-world ballistics.
         float3 q=i.pos;
@@ -381,9 +387,18 @@ float4 PSMain(VSOutput i):SV_Target0 {
         albedo=saturate(i.color+terrainVariation*variation);
     }
     float3 daylight=albedo*(skyFill+0.72*sunDiffuse)*sunTint;
+    float3 flashDirection=normalize(flashlightDirection.xyz);
+    float3 flashDelta=i.surface-viewer.xyz;
+    float flashDistance=length(flashDelta);
+    float3 flashRay=flashDelta/max(flashDistance,.001);
+    float flashCone=smoothstep(.91,.97,dot(flashRay,flashDirection));
+    float flashRange=saturate(1-flashDistance/26.f);
+    float flashFacing=.22+.78*saturate(dot(normalWS,-flashDirection));
+    float3 flashlightContribution=albedo*float3(1.0,.94,.82)*
+        (flashlightDirection.w*flashCone*flashRange*flashRange*2.8*flashFacing);
     float3 p=i.surface-houseOrigin.xyz;
     if(i.material==-1 || abs(p.x)>4.81 || p.z< -4.81 || p.z>6.56 || p.y>6.12)
-        return float4(saturate(daylight),1);
+        return float4(saturate(daylight+flashlightContribution),1);
 
     float3 n=normalize(i.normal);
     float diffuse=saturate(dot(n,light))*shadow*sunPower;
@@ -410,7 +425,7 @@ float4 PSMain(VSOutput i):SV_Target0 {
     float3 base=p.z>4.78 ? daylight : albedo*(lerp(.09,.38,day)+.19*diffuse);
     float3 lit=base+illumination*warm*(albedo+.055);
     if(i.material==1)lit=float3(1,.91,.58);
-    return float4(saturate(lit+warm*haze),1);
+    return float4(saturate(lit+warm*haze+flashlightContribution),1);
 }
 )HLSL";
 
@@ -689,7 +704,7 @@ public:
         bulletHoleVertexCount=Uint32(mesh.size());
         return true;
     }
-    bool render(V pos,float yaw,float pitch,float playerGait,bool wire,Uint32 groundCount,Uint32 staticCount,Uint32 doorCount,bool open,Uint32 sheepStart,Uint32 sheepCount,Uint32 playerShadowStart,Uint32 playerShadowCount,const Uint32* legStart,const Uint32* legCount,float sheepX,float sheepZ,float sheepYaw,float gait,const std::vector<Vertex>& ui,Uint32 swordStart,Uint32 swordCount,float swingPhase,int attackType,float zx,float zz,float zy,float zg,float cowX,float cowZ,float cowYaw,float cowGait,Uint32 rifleStart,Uint32 rifleCount,Uint32 flashStart,Uint32 flashCount,float kick,float reloadPose,float waterTime,const GrassContact* contacts){
+    bool render(V pos,float yaw,float pitch,float playerGait,bool wire,Uint32 groundCount,Uint32 staticCount,Uint32 doorCount,bool open,Uint32 sheepStart,Uint32 sheepCount,Uint32 playerShadowStart,Uint32 playerShadowCount,const Uint32* legStart,const Uint32* legCount,float sheepX,float sheepZ,float sheepYaw,float gait,const std::vector<Vertex>& ui,Uint32 swordStart,Uint32 swordCount,float swingPhase,int attackType,float zx,float zz,float zy,float zg,float cowX,float cowZ,float cowYaw,float cowGait,bool flashlightOn,Uint32 flashlightStart,Uint32 flashlightCount,Uint32 rifleStart,Uint32 rifleCount,Uint32 flashStart,Uint32 flashCount,float kick,float reloadPose,float waterTime,const GrassContact* contacts){
         auto* cmd=SDL_AcquireGPUCommandBuffer(device);
         if(!cmd)return false;
         SDL_GPUTexture* back=nullptr;Uint32 w=0,h=0;
@@ -778,13 +793,18 @@ public:
         SDL_GPUDepthStencilTargetInfo d{};d.texture=depth;d.clear_depth=1;
         d.load_op=SDL_GPU_LOADOP_CLEAR;d.store_op=SDL_GPU_STOREOP_DONT_CARE;
         d.stencil_load_op=SDL_GPU_LOADOP_DONT_CARE;d.stencil_store_op=SDL_GPU_STOREOP_DONT_CARE;d.cycle=true;
-        float lighting[403][4]={{HX,0,HZ,0},{pos.x,pos.y,pos.z,0}};
+        float lighting[404][4]={{HX,0,HZ,0},{pos.x,pos.y,pos.z,0}};
         for(int i=0;i<8;++i){
             auto& l=lighting[i+2];
             l[0]=houseLamps[i].x;l[1]=houseLamps[i].y+.29f;l[2]=houseLamps[i].z;
             l[3]=l[2]>4.78f?1.35f:2.65f;
         }
         lighting[10][0]=sun.x;lighting[10][1]=sun.y;lighting[10][2]=sun.z;lighting[10][3]=(sunShadows?0.f:1.f)+(grassTexture?0.f:2.f);
+        float flashYaw=yaw*pi/180.f,flashPitch=pitch*pi/180.f;
+        lighting[403][0]=std::sin(flashYaw)*std::cos(flashPitch);
+        lighting[403][1]=std::sin(flashPitch);
+        lighting[403][2]=-std::cos(flashYaw)*std::cos(flashPitch);
+        lighting[403][3]=flashlightOn?1.f:0.f;
         // Select nearby opaque collision proxies for each lamp. All coordinates
         // are house-local, matching the existing indoor lighting shader.
         for(int k=0;k<8;++k){
@@ -851,13 +871,14 @@ public:
         std::sort(panes.begin(),panes.end(),[&](const GlassRange& a,const GlassRange& b){return distance(a)>distance(b);});
         for(const auto& pane:panes)SDL_DrawGPUPrimitives(pass,pane.count,1,pane.first,0);
         // Clear depth only, preserving scene color, for a self-occluding view model.
-        if(swordCount||rifleCount){
+        if(swordCount||rifleCount||flashlightCount){
             SDL_EndGPURenderPass(pass);
             color.load_op=SDL_GPU_LOADOP_LOAD;
             d.load_op=SDL_GPU_LOADOP_CLEAR;
             pass=SDL_BeginGPURenderPass(cmd,&color,1,&d);
             SDL_BindGPUGraphicsPipeline(pass,solid);
             SDL_BindGPUVertexBuffers(pass,0,&binding,1);
+            if(flashlightCount)SDL_DrawGPUPrimitives(pass,flashlightCount,1,flashlightStart,0);
             if(swordCount)SDL_DrawGPUPrimitives(pass,swordCount,1,swordStart,0);
             if(rifleCount)SDL_DrawGPUPrimitives(pass,rifleCount,1,rifleStart,0);
             if(rifleCount&&flashCount)SDL_DrawGPUPrimitives(pass,flashCount,1,flashStart,0);
