@@ -1267,7 +1267,7 @@ int main(int,char**){
                 if(e.key.scancode==SDL_SCANCODE_F)flashlightOn=!flashlightOn;
                 if(e.key.scancode==SDL_SCANCODE_H){seatedOnSofa=false;seatTransition=false;float floor=terrainHeight(HX,HZ+8);pos={HX,floor+eye+.04f,HZ+8};yaw=0;pitch=0;vy=0;grounded=true;}
                 if(e.key.scancode==SDL_SCANCODE_F2){seatedOnSofa=false;seatTransition=false;fly=!fly;vy=0; if(!fly){float floor=terrainHeight(HX,HZ+8);pos={HX,floor+eye+.08f,HZ+8};yaw=0;pitch=0;grounded=true;}}
-                if(e.key.scancode==SDL_SCANCODE_F3){seatedOnSofa=false;seatTransition=false;fly=false;float floor=terrainHeight(pos.x,pos.z);pos.y=floor+eye+.08f;vy=0;grounded=true;}
+                if(e.key.scancode==SDL_SCANCODE_F3){seatedOnSofa=false;seatTransition=false;fly=false;pos.x=0.f;pos.z=0.f;float floor=terrainHeight(pos.x,pos.z);pos.y=floor+eye+.12f;yaw=0.f;pitch=0.f;vy=0.f;grounded=true;SDL_Log("F3 recovery: player=(%.2f, %.2f, %.2f), terrain=%.2f, feet clearance=%.2f",pos.x,pos.y,pos.z,floor,pos.y-eye-floor);}
                 if(e.key.scancode==SDL_SCANCODE_E&&!seatTransition){
                     if(seatedOnSofa){
                         // Smoothly rise and return to the exact approach position.
