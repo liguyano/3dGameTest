@@ -765,7 +765,7 @@ public:
             {lightRight.x,lightRight.y,lightRight.z,0},{lightUp.x,lightUp.y,lightUp.z,0},
             {lightForward.x,lightForward.y,lightForward.z,0},
             {1.f/shadowRadius,1.f/shadowDepthRange,.0015f,1.f/shadowMapResolution}};
-        float shadowCamera[48+grassContactCount*4];std::memcpy(shadowCamera,camera,sizeof(camera));
+        float shadowCamera[52+grassContactCount*4];std::memcpy(shadowCamera,camera,sizeof(camera));
         shadowCamera[0]=shadowCenterWorld.x;shadowCamera[1]=shadowCenterWorld.y;shadowCamera[2]=shadowCenterWorld.z;
         shadowCamera[4]=lightRight.x;shadowCamera[5]=lightRight.y;shadowCamera[6]=lightRight.z;
         shadowCamera[8]=lightUp.x;shadowCamera[9]=lightUp.y;shadowCamera[10]=lightUp.z;
