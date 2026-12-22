@@ -1444,7 +1444,7 @@ int main(int,char**){
             const float solarAzimuth=2.f*pi*(dayPhase-.25f);
             const float horizontalSun=std::cos(solarAngle);
             V sunDir{horizontalSun*std::cos(solarAzimuth),std::sin(solarAngle),
-                     horizontalSun*std::sin(solarAzimuth)};
+                     -horizontalSun*std::sin(solarAzimuth)};
             const float ya=yaw*pi/180.f,pa=pitch*pi/180.f;
             V camRight{std::cos(ya),0,std::sin(ya)};
             V camUp{-std::sin(ya)*std::sin(pa),std::cos(pa),std::cos(ya)*std::sin(pa)};
