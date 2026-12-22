@@ -1266,7 +1266,7 @@ int main(int,char**){
                 if(e.key.scancode==SDL_SCANCODE_F1)wire=!wire;
                 if(e.key.scancode==SDL_SCANCODE_F)flashlightOn=!flashlightOn;
                 if(e.key.scancode==SDL_SCANCODE_H){seatedOnSofa=false;seatTransition=false;float floor=terrainHeight(HX,HZ+8);pos={HX,floor+eye+.04f,HZ+8};yaw=0;pitch=0;vy=0;grounded=true;}
-                if(e.key.scancode==SDL_SCANCODE_F2){seatedOnSofa=false;seatTransition=false;fly=!fly;vy=0; if(!fly){pos={HX,eye,HZ+8};yaw=0;pitch=0;}}
+                if(e.key.scancode==SDL_SCANCODE_F2){seatedOnSofa=false;seatTransition=false;fly=!fly;vy=0; if(!fly){float floor=terrainHeight(HX,HZ+8);pos={HX,floor+eye+.08f,HZ+8};yaw=0;pitch=0;grounded=true;}}
                 if(e.key.scancode==SDL_SCANCODE_E&&!seatTransition){
                     if(seatedOnSofa){
                         // Smoothly rise and return to the exact approach position.
@@ -1398,6 +1398,12 @@ int main(int,char**){
             if(vy<=0 && next<=floorY){pos.y=floorY+eye;vy=0;grounded=true;}
             else if(vy>0 && blocked(pos.x,next,pos.z)){vy=0;grounded=false;}
             else {pos.y=next+eye;grounded=false;}
+            // Recovery guard: if a stale save/teleport or an earlier physics
+            // frame leaves the camera below the terrain, restore ground contact.
+            float actualGround=terrainHeight(pos.x,pos.z);
+            if(!fly && pos.y-eye<actualGround-.05f){
+                pos.y=actualGround+eye+.06f;vy=0;grounded=true;
+            }
         }
         float walked=std::hypot(pos.x-beforeMove.x,pos.z-beforeMove.z);
         float targetBlend=(!fly&&grounded)?std::clamp(walked/std::max(5.f*dt,.0001f),0.f,1.f):0.f;
