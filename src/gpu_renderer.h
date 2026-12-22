@@ -464,6 +464,7 @@ class GpuRenderer {
     Uint32 bulletHoleVertexCount=0;
     static constexpr Uint32 bulletHoleCapacity=64u*192u*sizeof(Vertex);
     SDL_GPUGraphicsPipeline* uiPipeline=nullptr;
+    SDL_GPUGraphicsPipeline* skyPipeline=nullptr;
     SDL_GPUGraphicsPipeline* glassPipeline=nullptr;
     static constexpr Uint32 uiCapacity=120000*sizeof(Vertex);
     SDL_GPUTexture* depth=nullptr;
@@ -605,6 +606,7 @@ public:
         if(bulletHoleBuffer)SDL_ReleaseGPUBuffer(device,bulletHoleBuffer);
         if(bulletHoleTransfer)SDL_ReleaseGPUTransferBuffer(device,bulletHoleTransfer);
         if(uiPipeline)SDL_ReleaseGPUGraphicsPipeline(device,uiPipeline);
+        if(skyPipeline)SDL_ReleaseGPUGraphicsPipeline(device,skyPipeline);
         if(glassPipeline)SDL_ReleaseGPUGraphicsPipeline(device,glassPipeline);
         if(solid)SDL_ReleaseGPUGraphicsPipeline(device,solid);
         if(lines)SDL_ReleaseGPUGraphicsPipeline(device,lines);
@@ -642,12 +644,13 @@ public:
             solid=makePipeline(vs,ps,false);
             if(solid)lines=makePipeline(vs,ps,true);
             uiPipeline=makePipeline(vs,ps,false,true,true);
+            skyPipeline=makePipeline(vs,ps,false,false,true);
             glassPipeline=makePipeline(vs,ps,false,false,true);
         }
         if(vs)SDL_ReleaseGPUShader(device,vs);
         if(ps)SDL_ReleaseGPUShader(device,ps);
         if(shadowPs)SDL_ReleaseGPUShader(device,shadowPs);
-        if(!shadowPipeline||!solid||!uiPipeline||!glassPipeline)return false;
+        if(!shadowPipeline||!solid||!uiPipeline||!skyPipeline||!glassPipeline)return false;
         SDL_GPUBufferCreateInfo ub{};ub.usage=SDL_GPU_BUFFERUSAGE_VERTEX;ub.size=uiCapacity;
         uiBuffer=SDL_CreateGPUBuffer(device,&ub);
         SDL_GPUTransferBufferCreateInfo ut{};ut.usage=SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;ut.size=uiCapacity;
@@ -968,6 +971,15 @@ public:
             SDL_DrawGPUPrimitives(pass,bulletHoleVertexCount,1,0,0);
             SDL_BindGPUVertexBuffers(pass,0,&binding,1);
         }
+        // Draw the world-space sun through the normal depth buffer. Opaque walls,
+        // roofs and trees therefore occlude it instead of the sun behaving like HUD.
+        Uint32 sunUiStart=0;
+        while(sunUiStart<ui.size() && ui[sunUiStart].part < -6.5f) ++sunUiStart;
+        if(sunUiStart<ui.size()){
+            SDL_BindGPUGraphicsPipeline(pass,skyPipeline);
+            binding.buffer=uiBuffer;SDL_BindGPUVertexBuffers(pass,0,&binding,1);
+            SDL_DrawGPUPrimitives(pass,Uint32(ui.size())-sunUiStart,1,sunUiStart,0);
+        }
         // Draw glass after opaque geometry, farthest first, keeping opaque depth testing.
         SDL_BindGPUGraphicsPipeline(pass,glassPipeline);
         auto panes=glassRanges;
@@ -987,10 +999,10 @@ public:
             if(rifleCount)SDL_DrawGPUPrimitives(pass,rifleCount,1,rifleStart,0);
             if(rifleCount&&flashCount)SDL_DrawGPUPrimitives(pass,flashCount,1,flashStart,0);
         }
-        if(uiBytes){
+        if(uiBytes && sunUiStart>0){
             SDL_BindGPUGraphicsPipeline(pass,uiPipeline);
             binding.buffer=uiBuffer;SDL_BindGPUVertexBuffers(pass,0,&binding,1);
-            SDL_DrawGPUPrimitives(pass,Uint32(ui.size()),1,0,0);
+            SDL_DrawGPUPrimitives(pass,sunUiStart,1,0,0);
         }
         SDL_EndGPURenderPass(pass);
         return SDL_SubmitGPUCommandBuffer(cmd);
