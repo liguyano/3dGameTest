@@ -774,7 +774,7 @@ public:
         const float solarElevation=std::sin(solarAngle);
         const float solarAzimuth=2.f*pi*(dayPhase-.25f);
         const float horizontalSun=std::cos(solarAngle);
-        V sun{horizontalSun*std::cos(solarAzimuth),solarElevation,horizontalSun*std::sin(solarAzimuth)};
+        V sun{horizontalSun*std::cos(solarAzimuth),solarElevation,-horizontalSun*std::sin(solarAzimuth)};
         const float daylightAmount=std::clamp((sun.y+.10f)/.30f,0.f,1.f);
         const float dayBlend=daylightAmount*daylightAmount*(3.f-2.f*daylightAmount);
         const float twilight=dayBlend*(1.f-std::clamp(sun.y/.45f,0.f,1.f));
@@ -784,6 +784,13 @@ public:
         V worldUp{0,1,0};
         V lightRight=cross(worldUp,lightForward);
         float rightLength=std::sqrt(lightRight.x*lightRight.x+lightRight.y*lightRight.y+lightRight.z*lightRight.z);
+        // At solar noon the light direction approaches world-up; choose a
+        // secondary reference axis to keep the shadow camera basis well-defined.
+        if(rightLength<.001f){
+            worldUp={0,0,1};
+            lightRight=cross(worldUp,lightForward);
+            rightLength=std::sqrt(lightRight.x*lightRight.x+lightRight.y*lightRight.y+lightRight.z*lightRight.z);
+        }
         lightRight={lightRight.x/rightLength,lightRight.y/rightLength,lightRight.z/rightLength};
         V lightUp=cross(lightForward,lightRight);
         float upLength=std::sqrt(lightUp.x*lightUp.x+lightUp.y*lightUp.y+lightUp.z*lightUp.z);
