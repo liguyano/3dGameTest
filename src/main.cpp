@@ -1123,7 +1123,20 @@ int main(int,char**){
     // CPU mesh is no longer needed after upload. Collision blocks remain on CPU.
     std::vector<Vertex>().swap(sceneVertices);
     SDL_SetWindowRelativeMouseMode(w,true);
-    V pos{0,eye,10};float yaw=0,pitch=0,vy=0; bool fly=false, grounded=true;
+    // Spawn in the open central meadow. Choose the first collision-free
+    // point and place the camera exactly one eye-height above the real terrain.
+    V pos{0,0,0};
+    bool spawnFound=false;
+    const V spawnCandidates[]={{0,0,0},{-2.5f,0,0},{2.5f,0,0},{0,0,3.0f},{0,0,-3.0f},{-4.0f,0,3.0f},{4.0f,0,3.0f}};
+    for(const V& candidate:spawnCandidates){
+        float floor=terrainHeight(candidate.x,candidate.z);
+        if(!blocked(candidate.x,floor+.04f,candidate.z)){
+            pos={candidate.x,floor+eye+.04f,candidate.z};
+            spawnFound=true;break;
+        }
+    }
+    if(!spawnFound)pos={0,terrainHeight(0,0)+eye+.10f,0};
+    float yaw=0,pitch=0,vy=0; bool fly=false, grounded=true;
     bool seatedOnSofa=false,seatTransition=false;
     V preSitPosition{},seatMoveStart{},seatMoveTarget{};
     float preSitYaw=0,preSitPitch=0,seatYawStart=0,seatYawTarget=0;
@@ -1251,7 +1264,7 @@ int main(int,char**){
                 if(e.key.scancode==SDL_SCANCODE_R&&inventory.rifleEquipped()&&rounds<gameMagazine&&reserve>0&&reloadTime==0)reloadTime=1.2f;
                 if(e.key.scancode==SDL_SCANCODE_F1)wire=!wire;
                 if(e.key.scancode==SDL_SCANCODE_F)flashlightOn=!flashlightOn;
-                if(e.key.scancode==SDL_SCANCODE_H){seatedOnSofa=false;seatTransition=false;pos={HX,eye,HZ+8};yaw=0;pitch=0;vy=0;}
+                if(e.key.scancode==SDL_SCANCODE_H){seatedOnSofa=false;seatTransition=false;float floor=terrainHeight(HX,HZ+8);pos={HX,floor+eye+.04f,HZ+8};yaw=0;pitch=0;vy=0;grounded=true;}
                 if(e.key.scancode==SDL_SCANCODE_F2){seatedOnSofa=false;seatTransition=false;fly=!fly;vy=0; if(!fly){pos={HX,eye,HZ+8};yaw=0;pitch=0;}}
                 if(e.key.scancode==SDL_SCANCODE_E&&!seatTransition){
                     if(seatedOnSofa){
