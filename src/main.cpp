@@ -1434,7 +1434,25 @@ int main(int,char**){
         }
         int uiW=0,uiH=0;SDL_GetWindowSize(w,&uiW,&uiH);
         if(inventory.open){float mx=0,my=0;SDL_GetMouseState(&mx,&my);inventory.pointer(mx,my,uiW,uiH);}
-        const auto& uiMesh=settingsOpen?inventory.drawSettings(uiW,uiH,renderer.sunShadows,renderer.grassTexture,wire,(SDL_GetWindowFlags(w)&SDL_WINDOW_FULLSCREEN)!=0):inventory.draw(uiW,uiH,rounds,reserve,reloadTime>0,hitEffect>0);
+        auto uiMesh=settingsOpen?inventory.drawSettings(uiW,uiH,renderer.sunShadows,renderer.grassTexture,wire,(SDL_GetWindowFlags(w)&SDL_WINDOW_FULLSCREEN)!=0):inventory.draw(uiW,uiH,rounds,reserve,reloadTime>0,hitEffect>0);
+        // First sky pass: a warm, screen-space sun disc in the upper sky.
+        // The dedicated sky dome/gradient can be layered in after its depth path is validated.
+        if(!settingsOpen&&!inventory.open){
+            constexpr int sunSegments=40;
+            constexpr float sunCx=.58f,sunCy=-.66f,sunRadius=.052f;
+            auto addSunTriangle=[&](float ax,float ay,float bx,float by,float cx,float cy,V color){
+                uiMesh.push_back({{ax,ay,0},{0,0,1},color,-.75f});
+                uiMesh.push_back({{bx,by,0},{0,0,1},color,-.75f});
+                uiMesh.push_back({{cx,cy,0},{0,0,1},color,-.75f});
+            };
+            for(int i=0;i<sunSegments;++i){
+                float a0=2*pi*i/sunSegments,a1=2*pi*(i+1)/sunSegments;
+                addSunTriangle(sunCx,sunCy,
+                    sunCx+std::cos(a0)*sunRadius,sunCy+std::sin(a0)*sunRadius,
+                    sunCx+std::cos(a1)*sunRadius,sunCy+std::sin(a1)*sunRadius,
+                    {.99f,.73f,.34f});
+            }
+        }
         bool showRifle=!settingsOpen&&!inventory.open&&inventory.rifleEquipped()&&rifleCount>0;
         bool showSword=!settingsOpen&&!inventory.open&&inventory.swordEquipped()&&swordCount>0;
         bool showFlashlight=flashlightOn&&!settingsOpen&&!inventory.open&&!seatedOnSofa;
