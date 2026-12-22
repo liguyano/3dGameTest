@@ -361,9 +361,11 @@ float4 PSMain(VSOutput i):SV_Target0 {
     float3 light=normalize(sunDirection.xyz);
     float3 normalWS=normalize(i.normal);
     float shadow=(i.material==-1 || fmod(sunDirection.w,2.0)>.5) ? 1.0 : saturate(sampleSunShadow(i.shadowPos,normalWS,light));
-    float sunDiffuse=saturate(dot(normalWS,light))*shadow;
-    float skyFill=0.38+0.10*saturate(normalWS.y);
-    float3 sunTint=float3(1.0,0.94,0.84);
+    float day=smoothstep(-.10,.20,light.y);
+    float sunPower=smoothstep(0,.18,light.y);
+    float sunDiffuse=saturate(dot(normalWS,light))*shadow*sunPower;
+    float skyFill=lerp(.075,.38+.10*saturate(normalWS.y),day);
+    float3 sunTint=lerp(float3(.65,.76,1),lerp(float3(1,.64,.38),float3(1,.94,.84),smoothstep(.05,.45,light.y)),day);
     float3 albedo=i.color;
     if(i.material==-2 && sunDirection.w<1.5){
         float terrainVariation=terrainMeadow(i.surface.xz,terrainDx,terrainDy,length(i.surface-viewer.xyz));
@@ -379,7 +381,7 @@ float4 PSMain(VSOutput i):SV_Target0 {
         return float4(saturate(daylight),1);
 
     float3 n=normalize(i.normal);
-    float diffuse=saturate(dot(n,light))*shadow;
+    float diffuse=saturate(dot(n,light))*shadow*sunPower;
     float3 viewRay=i.surface-viewer.xyz;
     float rayLength=max(length(viewRay),.001);
     viewRay/=rayLength;
@@ -400,7 +402,7 @@ float4 PSMain(VSOutput i):SV_Target0 {
         haze+=visibility*.23*exp2(-12*dot(offset,offset));
     }
     float3 warm=float3(1,.68,.34);
-    float3 base=p.z>4.78 ? daylight : albedo*(.38+.19*diffuse);
+    float3 base=p.z>4.78 ? daylight : albedo*(lerp(.09,.38,day)+.19*diffuse);
     float3 lit=base+illumination*warm*(albedo+.055);
     if(i.material==1)lit=float3(1,.91,.58);
     return float4(saturate(lit+warm*haze),1);
@@ -719,8 +721,12 @@ public:
             camera[51+i*4]=contacts[i].strength;
         }
         // Build a directional-light view centred on the playable outdoor area.
-        const float sunAngle=waterTime*0.012f;
-        V sun{-0.48f+0.10f*std::sin(sunAngle),0.82f,0.42f+0.08f*std::cos(sunAngle)};
+        // One game day lasts 20 real minutes; start at 08:00.
+        const float sunAngle=waterTime*(2*pi/1200.f)+pi/6.f;
+        V sun{std::cos(sunAngle),.92f*std::sin(sunAngle),.28f};
+        const float daylightAmount=std::clamp((sun.y+.10f)/.30f,0.f,1.f);
+        const float dayBlend=daylightAmount*daylightAmount*(3.f-2.f*daylightAmount);
+        const float twilight=dayBlend*(1.f-std::clamp(sun.y/.45f,0.f,1.f));
         float sunLength=std::sqrt(sun.x*sun.x+sun.y*sun.y+sun.z*sun.z);
         sun={sun.x/sunLength,sun.y/sunLength,sun.z/sunLength};
         V lightForward{-sun.x,-sun.y,-sun.z};
@@ -762,7 +768,7 @@ public:
         SDL_PushGPUVertexUniformData(cmd,1,shadowData,sizeof(shadowData));
         SDL_GPUTextureSamplerBinding sunShadowBinding{};sunShadowBinding.texture=shadowMapTexture;sunShadowBinding.sampler=shadowSamplerObject;
         SDL_GPUColorTargetInfo color{};color.texture=back;
-        color.clear_color={.53f,.78f,.95f,1};color.load_op=SDL_GPU_LOADOP_CLEAR;color.store_op=SDL_GPU_STOREOP_STORE;
+        color.clear_color={.025f+.505f*dayBlend+.30f*twilight,.035f+.745f*dayBlend-.22f*twilight,.09f+.86f*dayBlend-.35f*twilight,1};color.load_op=SDL_GPU_LOADOP_CLEAR;color.store_op=SDL_GPU_STOREOP_STORE;
         SDL_GPUDepthStencilTargetInfo d{};d.texture=depth;d.clear_depth=1;
         d.load_op=SDL_GPU_LOADOP_CLEAR;d.store_op=SDL_GPU_STOREOP_DONT_CARE;
         d.stencil_load_op=SDL_GPU_LOADOP_DONT_CARE;d.stencil_store_op=SDL_GPU_STOREOP_DONT_CARE;d.cycle=true;
