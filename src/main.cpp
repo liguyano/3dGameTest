@@ -1180,7 +1180,7 @@ int main(int,char**){
         if(restoreMouse){SDL_SetWindowRelativeMouseMode(w,true);locked=true;}
     };
     float sheepTime=0,actualX=6.5f,actualYaw=-pi/2;
-    float logTime=0,playerGait=0;
+    float logTime=0,playerGait=0,playerWalkPhase=0,playerWalkBlend=0;
     Uint64 last=SDL_GetTicksNS(),lastAnimalTick=last;
     while(running){
         Uint64 now=SDL_GetTicksNS();float dt=std::min(.05f,float(now-last)*1e-9f);last=now;
@@ -1344,7 +1344,7 @@ int main(int,char**){
         float a=yaw*pi/180, f=float(k[SDL_SCANCODE_W])-float(k[SDL_SCANCODE_S]),s=float(k[SDL_SCANCODE_D])-float(k[SDL_SCANCODE_A]);
         float len=std::max(1.f,std::sqrt(f*f+s*s)),speed=(k[SDL_SCANCODE_LSHIFT]?10.f:5.f)*dt/len;
         float dx=(std::sin(a)*f+std::cos(a)*s)*speed,dz=(-std::cos(a)*f+std::sin(a)*s)*speed;
-        playerGait=std::clamp(std::sqrt(dx*dx+dz*dz)/std::max(5.f*dt,.0001f),0.f,1.f);
+        const V beforeMove=pos;
         if(fly){
             pos.x+=dx;pos.z+=dz;
             pos.y=std::max(terrainHeight(pos.x,pos.z)+.2f,pos.y+5*dt*(float(k[SDL_SCANCODE_SPACE])-float(k[SDL_SCANCODE_LCTRL])));
@@ -1362,7 +1362,12 @@ int main(int,char**){
             else if(vy>0 && blocked(pos.x,next,pos.z)){vy=0;grounded=false;}
             else {pos.y=next+eye;grounded=false;}
         }
-        }
+        float walked=std::hypot(pos.x-beforeMove.x,pos.z-beforeMove.z);
+        float targetBlend=(!fly&&grounded)?std::clamp(walked/std::max(5.f*dt,.0001f),0.f,1.f):0.f;
+        playerWalkBlend+=std::clamp(targetBlend-playerWalkBlend,-8.f*dt,8.f*dt);
+        if(targetBlend>0.f)playerWalkPhase=std::fmod(playerWalkPhase+walked*2*pi/1.8f,2*pi);
+        playerGait=std::sin(playerWalkPhase)*playerWalkBlend;
+        }else{playerWalkBlend=0.f;}
         if(zombieLoaded){
             // Passive patrol: walk between two points, never follow the player.
             static float patrolTarget=5.8f;
