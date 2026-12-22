@@ -246,7 +246,7 @@ float sampleSunShadow(float4 shadowPos,float3 normalWS,float3 light) {
     float3 q=shadowPos.xyz;
     if(q.x < -1 || q.x > 1 || q.y < -1 || q.y > 1 || q.z < 0 || q.z > 1) return 1;
     float2 uv=float2(q.x*.5+.5,.5-q.y*.5);
-    float bias=0.00035+0.00065*(1-saturate(dot(normalWS,light)));
+    float bias=0.0015+0.0025*(1-saturate(dot(normalWS,light)));
     float sum=0.0;
     [unroll] for(int y=-1;y<=1;y++) {
         [unroll] for(int x=-1;x<=1;x++) {
@@ -743,8 +743,8 @@ public:
         }
         // Build a directional-light view centred on the playable outdoor area.
         // One game day lasts 20 real minutes; start at 08:00.
-        const float sunAngle=waterTime*(2*pi/1200.f)+pi/6.f;
-        V sun{std::cos(sunAngle),.92f*std::sin(sunAngle),.28f};
+        const float sunAngle=waterTime*0.012f;
+        V sun{-0.48f+0.10f*std::sin(sunAngle),0.82f,0.42f+0.08f*std::cos(sunAngle)};
         const float daylightAmount=std::clamp((sun.y+.10f)/.30f,0.f,1.f);
         const float dayBlend=daylightAmount*daylightAmount*(3.f-2.f*daylightAmount);
         const float twilight=dayBlend*(1.f-std::clamp(sun.y/.45f,0.f,1.f));
@@ -760,23 +760,11 @@ public:
         lightUp={lightUp.x/upLength,lightUp.y/upLength,lightUp.z/upLength};
         V shadowCenterWorld{HX,5.f,HZ};
         constexpr float shadowRadius=48.f,shadowDepthRange=100.f;
-        // Snap the light-space shadow origin to shadow-map texels. This prevents
-        // sub-texel projection changes from making static shadows shimmer/jump.
         constexpr float shadowMapResolution=2048.f;
-        const float shadowWorldTexel=(2.f*shadowRadius)/shadowMapResolution;
-        const float centerLightX=shadowCenterWorld.x*lightRight.x+shadowCenterWorld.y*lightRight.y+shadowCenterWorld.z*lightRight.z;
-        const float centerLightY=shadowCenterWorld.x*lightUp.x+shadowCenterWorld.y*lightUp.y+shadowCenterWorld.z*lightUp.z;
-        const float snappedLightX=std::floor(centerLightX/shadowWorldTexel+.5f)*shadowWorldTexel;
-        const float snappedLightY=std::floor(centerLightY/shadowWorldTexel+.5f)*shadowWorldTexel;
-        const float snapX=snappedLightX-centerLightX;
-        const float snapY=snappedLightY-centerLightY;
-        shadowCenterWorld.x+=lightRight.x*snapX+lightUp.x*snapY;
-        shadowCenterWorld.y+=lightRight.y*snapX+lightUp.y*snapY;
-        shadowCenterWorld.z+=lightRight.z*snapX+lightUp.z*snapY;
         float shadowData[5][4]={{shadowCenterWorld.x,shadowCenterWorld.y,shadowCenterWorld.z,1},
             {lightRight.x,lightRight.y,lightRight.z,0},{lightUp.x,lightUp.y,lightUp.z,0},
             {lightForward.x,lightForward.y,lightForward.z,0},
-            {1.f/shadowRadius,1.f/shadowDepthRange,.0022f,1.f/shadowMapResolution}};
+            {1.f/shadowRadius,1.f/shadowDepthRange,.0015f,1.f/shadowMapResolution}};
         float shadowCamera[48+grassContactCount*4];std::memcpy(shadowCamera,camera,sizeof(camera));
         shadowCamera[0]=shadowCenterWorld.x;shadowCamera[1]=shadowCenterWorld.y;shadowCamera[2]=shadowCenterWorld.z;
         shadowCamera[4]=lightRight.x;shadowCamera[5]=lightRight.y;shadowCamera[6]=lightRight.z;
