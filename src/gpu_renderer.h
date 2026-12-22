@@ -684,7 +684,7 @@ public:
         bulletHoleVertexCount=Uint32(mesh.size());
         return true;
     }
-    bool render(V pos,float yaw,float pitch,float playerGait,bool wire,Uint32 groundCount,Uint32 staticCount,Uint32 doorCount,bool open,Uint32 sheepStart,Uint32 sheepCount,Uint32 playerShadowStart,Uint32 playerShadowCount,const Uint32* legStart,const Uint32* legCount,float sheepX,float sheepYaw,float gait,const std::vector<Vertex>& ui,Uint32 swordStart,Uint32 swordCount,float swingPhase,int attackType,float zx,float zz,float zy,float zg,Uint32 rifleStart,Uint32 rifleCount,Uint32 flashStart,Uint32 flashCount,float kick,float reloadPose,float waterTime,const GrassContact* contacts){
+    bool render(V pos,float yaw,float pitch,float playerGait,bool wire,Uint32 groundCount,Uint32 staticCount,Uint32 doorCount,bool open,Uint32 sheepStart,Uint32 sheepCount,Uint32 playerShadowStart,Uint32 playerShadowCount,const Uint32* legStart,const Uint32* legCount,float sheepX,float sheepYaw,float gait,const std::vector<Vertex>& ui,Uint32 swordStart,Uint32 swordCount,float swingPhase,int attackType,float zx,float zz,float zy,float zg,float cowX,float cowZ,float cowYaw,float cowGait,Uint32 rifleStart,Uint32 rifleCount,Uint32 flashStart,Uint32 flashCount,float kick,float reloadPose,float waterTime,const GrassContact* contacts){
         auto* cmd=SDL_AcquireGPUCommandBuffer(device);
         if(!cmd)return false;
         SDL_GPUTexture* back=nullptr;Uint32 w=0,h=0;
