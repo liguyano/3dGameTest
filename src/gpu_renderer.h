@@ -32,6 +32,7 @@ cbuffer Camera : register(b0, space1) {
     float4 playerShadowMotion; // gait amount, reserved
     float4 cow; // world x, world z, yaw, gait
     float4 grassContacts[8]; // x,z,terrain height, remaining pressure
+    float4 propAxes[40]; // gun, held magazine and eight world instances
 };
 cbuffer ShadowMatrices : register(b1, space1) {
     float4 shadowCenter;
@@ -41,20 +42,30 @@ cbuffer ShadowMatrices : register(b1, space1) {
     float4 shadowParams; // inverse radius, inverse depth range, bias, texel size
 };
 Texture2D<float> shadowMap : register(t0, space2);
+Texture2D<float> flashlightShadowMap : register(t1, space2);
 SamplerState shadowSampler : register(s0, space2);
+SamplerState flashlightShadowSampler : register(s1, space2);
 cbuffer Lighting : register(b0, space3) {
-    float4 houseOrigin;
-    float4 viewer;
+    float4 houseOrigin; // w = game day fraction
+    float4 viewer; // w = animation seconds
     float4 lamps[8]; // local centre and strength
     float4 sunDirection; // world-space direction toward the sun
     float4 lampBlockCount[8];
     float4 lampBlockMin[192];
     float4 lampBlockMax[192];
     float4 flashlightDirection; // world-space beam direction and enabled flag
+    float4 flashlightShadowCenter;
+    float4 flashlightShadowRight;
+    float4 flashlightShadowUp;
+    float4 flashlightShadowForward;
+    float4 flashlightShadowParams; // projection scale, depth coefficients, texel size
 };
 struct VSInput { float3 pos:TEXCOORD0; float3 normal:TEXCOORD1; float3 color:TEXCOORD2; float part:TEXCOORD3; };
 struct VSOutput { float4 pos:SV_Position; float3 normal:TEXCOORD0; float3 color:TEXCOORD1; float alpha:TEXCOORD2; float3 surface:TEXCOORD3; float4 shadowPos:TEXCOORD4; nointerpolation int material:TEXCOORD5; };
-VSOutput VSMain(VSInput i) {
+float3 propRotate(uint base,float3 p){
+    return propAxes[base].xyz*p.x+propAxes[base+1].xyz*p.y+propAxes[base+2].xyz*p.z;
+}
+VSOutput VSMain(VSInput i,uint instance:SV_InstanceID) {
     VSOutput o;
     o.alpha=1;
     o.surface=float3(0,0,0);
@@ -62,20 +73,25 @@ VSOutput VSMain(VSInput i) {
     o.shadowPos=float4(0,0,1,1);
     float3 worldPos=i.pos;
     float3 normal=i.normal;
+    if(i.part==-8){
+        // Interpolate an unnormalised camera ray over a full-screen triangle.
+        o.pos=float4(i.pos.xy,1,1);
+        o.surface=forwardAxis.xyz + rightAxis.xyz*(i.pos.x/projection.x)
+                                  + upAxis.xyz*(i.pos.y/projection.y);
+        o.material=-3;
+        o.normal=forwardAxis.xyz;o.color=float3(0,0,0);
+        return o;
+    }
     if(i.part<-6.5){
-        float3 q=i.pos+float3(.43f,-.39f,.72f);
+        float3 q=i.pos+float3(.35-.22*i.pos.z,-.29+.13*i.pos.z,.71);
         o.pos=float4(q.x*projection.x,q.y*projection.y,q.z*projection.z+projection.w,q.z);
         o.normal=float3(0,0,0);o.color=i.color;return o;
     }
     if(i.part<-3.5){
-        // First-person fictional game prop; no real-world ballistics.
-        float3 q=i.pos;
-        float angle=.09*rifle.x-.7*rifle.y;
-        float s=sin(angle),c=cos(angle);
-        q=float3(q.x,c*q.y-s*q.z,s*q.y+c*q.z);
-        q+=float3(.29,-.24-.20*rifle.y,.90-.08*rifle.x);
+        uint base=i.part==-6 ? 4u : 0u;
+        float3 q=propRotate(base,i.pos)+propAxes[base+3].xyz;
         o.pos=float4(q.x*projection.x,q.y*projection.y,q.z*projection.z+projection.w,q.z);
-        o.normal=i.part<-4.5?float3(0,0,0):float3(i.normal.x,c*i.normal.y-s*i.normal.z,s*i.normal.y+c*i.normal.z);
+        o.normal=i.part==-5 ? float3(0,0,0) : propRotate(base,i.normal);
         o.color=i.color;return o;
     }
     if(i.part<-2.5){
@@ -205,6 +221,11 @@ VSOutput VSMain(VSInput i) {
         s=sin(animal.z);c=cos(animal.z);
         worldPos=float3(animal.x+c*q.x+s*q.z,q.y,animal.y-s*q.x+c*q.z);
         normal=float3(c*normal.x+s*normal.z,normal.y,-s*normal.x+c*normal.z);
+    }
+    if(i.part==.375){
+        uint base=8u+instance*4u;
+        worldPos=propRotate(base,i.pos)+propAxes[base+3].xyz;
+        normal=propRotate(base,i.normal);
     }
     o.surface=worldPos;
     o.material=i.part==.25 ? 1 : (i.part==.125 ? -2 : 0);
@@ -362,11 +383,91 @@ float terrainMeadow(float2 p,float2 dpdx,float2 dpdy,float distanceToEye){
     }
     return terrainFbm(p,footprint);
 }
+// Jittered points on the celestial dome. Keep the core at least pixel-sized
+// and soften its edge as the camera moves across the sky.
+float3 starLayer(float2 uv,float footprint,float density,float seconds){
+    float2 cellPos=uv*density;
+    uint h=terrainHash(int2(floor(cellPos)));
+    float2 center=.14+.72*float2(h&255u,(h>>8)&255u)/255.0;
+    float2 delta=frac(cellPos)-center;
+    float magnitude=float((h>>16)&1023u)/1023.0;
+    float bright=pow(magnitude,6);
+    float width=density*max(.00023+.00054*bright,.57*footprint);
+    float d2=dot(delta,delta)/(width*width);
+    float glint=exp2(-1.4*d2)+.14*bright*exp2(-.12*d2);
+    float flicker=.91+.09*sin(seconds*(1.3+2*magnitude)+float(h>>24));
+    float3 tint=lerp(float3(.64,.80,1),float3(1,.88,.66),float(h>>26)/63.0);
+    return tint*glint*flicker*(.025+1.14*bright);
+}
+float3 nightSky(float3 sky,float3 ray,float3 viewPlane,float3 forward,float night){
+    float angle=6.2831853*houseOrigin.w;
+    float sn=sin(angle),cs=cos(angle);
+    float2 rotated=float2(cs*ray.x-sn*ray.z,sn*ray.x+cs*ray.z);
+    float2 uv=rotated/(1+max(ray.y,0));
+    float pixel=max(length(ddx(uv)),length(ddy(uv)));
+    float horizon=smoothstep(.005,.19,ray.y);
+    float3 stars=starLayer(uv,pixel,74,viewer.w)+.52*starLayer(uv+3.7,pixel,137,viewer.w);
+    // A faint, broken band of distant starlight.
+    float dust=terrainNoise(uv*9).x+.45*terrainNoise(uv*31).x+.2*terrainNoise(uv*83).x;
+    float band=dot(float3(rotated.x,ray.y,rotated.y),normalize(float3(.74,.46,-.61)))+.075*dust;
+    float mist=exp(-32*band*band)*saturate(.56+dust);
+    sky+=night*horizon*(stars*(.72+mist)+float3(.064,.074,.13)*mist);
+
+    // Rise in the east at 18:00, pass above the northern horizon at midnight.
+    float3 moon=float3(-sn,.766*cs,-.6428*cs);
+    float distanceToMoon=length(ray-moon);
+    float visibility=night*smoothstep(-.03,.06,moon.y)*smoothstep(-.005,.02,ray.y);
+    float3 glow=float3(.44,.64,1);
+    sky+=visibility*glow*(.27*exp(-21*distanceToMoon)+.095*exp(-4*distanceToMoon));
+    float3 offset=viewPlane*max(.01,dot(forward,moon))-moon;
+    float radius=length(offset)/.029;
+    float aa=max(.001,.55*fwidth(radius));
+    float mask=1-smoothstep(1-aa,1+aa,radius);
+    [branch] if(mask>0){
+        float3 east=normalize(cross(float3(0,1,0),moon));
+        float2 q=float2(dot(offset,east),dot(offset,cross(moon,east)))/.029;
+        float seas=terrainNoise(q*2.6+1.2).x+.34*terrainNoise(q*7).x+.14*terrainNoise(q*16).x;
+        float albedo=.98-.22*smoothstep(.03,.39,seas)-.13*pow(saturate(radius),4);
+        float3 moonColor=lerp(float3(1,.78,.54),float3(.91,.96,1),smoothstep(0,.32,moon.y));
+        sky=lerp(sky,moonColor*albedo,mask*visibility);
+    }
+    return sky;
+}
+float3 skyRadiance(float3 viewPlane,float3 cameraForward,float3 sun){
+    float3 ray=normalize(viewPlane);
+    float day=smoothstep(-.16,.16,sun.y);
+    float dusk=smoothstep(-.20,-.025,sun.y)*(1-smoothstep(.0,.38,sun.y));
+    float altitude=saturate(ray.y);
+    float3 zenith=lerp(float3(.024,.042,.109),float3(.18,.49,.83),day);
+    float3 horizon=lerp(float3(.10,.15,.245),float3(.82,.91,.995),day);
+    float facing=saturate(dot(ray,sun));
+    horizon=lerp(horizon,float3(1,.51,.23),dusk*(.32+.68*facing));
+    float3 sky=lerp(horizon,zenith,1-exp(-2.65*altitude));
+
+    // Chord distance is stable even near the centre of the solar disc.
+    float r=length(ray-sun);
+    // Project the small disc onto the view plane so wide angles do not
+    // stretch it at the edges. Keep atmospheric scattering in angular space.
+    float z=dot(cameraForward,sun);
+    float radius=length(viewPlane*max(.01,z)-sun);
+    float edge=max(.0002,.55*fwidth(radius));
+    float disc=1-smoothstep(.011-edge,.011+edge,radius);
+    float3 tint=lerp(float3(1,.54,.20),float3(1,.985,.92),smoothstep(.0,.35,sun.y));
+    float scatter=.36*exp(-3.8*r)+.55*exp(-19*r)+.64*exp(-76*r);
+    float visible=smoothstep(-.07,.015,sun.y);
+    sky=lerp(sky,tint,visible*(1-exp(-1.45*scatter)));
+    float3 core=lerp(float3(1,.81,.44),float3(1,1,.995),smoothstep(.0,.22,sun.y));
+    float night=1-smoothstep(-.26,-.02,sun.y);
+    sky=lerp(sky,core,disc*visible*smoothstep(-.003,.003,ray.y));
+    [branch] if(night>0)sky=nightSky(sky,ray,viewPlane,cameraForward,night);
+    return sky;
+}
 float4 PSMain(VSOutput i):SV_Target0 {
     // Derivatives must be evaluated before any material-dependent branch or
     // early return. World position stays perspective-correct; material is flat.
     float2 terrainDx=ddx_fine(i.surface.xz);
     float2 terrainDy=ddy_fine(i.surface.xz);
+    if(i.material==-3)return float4(skyRadiance(i.surface,i.normal,sunDirection.xyz),1);
     if(i.alpha<.99)return float4(i.color,i.alpha);
     if(dot(i.normal,i.normal)<0.001)return float4(i.color,1);
     float3 light=normalize(sunDirection.xyz);
@@ -387,16 +488,35 @@ float4 PSMain(VSOutput i):SV_Target0 {
         albedo=saturate(i.color+terrainVariation*variation);
     }
     float3 daylight=albedo*(skyFill+0.72*sunDiffuse)*sunTint;
-    float3 flashDirection=normalize(flashlightDirection.xyz);
-    float3 flashDelta=i.surface-viewer.xyz;
-    float flashDistance=length(flashDelta);
-    float3 flashRay=flashDelta/max(flashDistance,.001);
-    float flashCone=smoothstep(.91,.97,dot(flashRay,flashDirection));
-    float flashRange=saturate(1-flashDistance/26.f);
-    float flashFacing=.22+.78*saturate(dot(normalWS,-flashDirection));
-    float3 flashlightContribution=albedo*float3(1.0,.94,.82)*
-        (flashlightDirection.w*flashCone*flashRange*flashRange*2.8*flashFacing);
+    float3 flashlightContribution=0;
     float3 p=i.surface-houseOrigin.xyz;
+    // Fade the whole beam on sunlit outdoor surfaces, keeping shade and interiors lit.
+    bool indoors=abs(p.x)<4.8 && abs(p.z)<4.8 && p.y>.1 && p.y<6.12;
+    float beamWeight=indoors ? 1.0 : 1.0-smoothstep(.025,.24,sunDiffuse);
+    [branch] if(flashlightDirection.w>.5 && i.material!=-1 && beamWeight>0){
+        float3 delta=i.surface-flashlightShadowCenter.xyz;
+        float z=dot(delta,flashlightShadowForward.xyz);
+        float dist=max(length(delta),.001);
+        float cone=z/dist;
+        [branch] if(cone>.895 && z>.08 && dist<32){
+            float2 xy=float2(dot(delta,flashlightShadowRight.xyz),dot(delta,flashlightShadowUp.xyz));
+            float2 uv=.5+float2(.5,-.5)*xy*flashlightShadowParams.x/z;
+            float facing=saturate(dot(normalWS,-delta/dist));
+            // Offset the receiver in world units before perspective depth conversion.
+            float bias=.003+z*(.001+.004*(1-facing));
+            float depth=flashlightShadowParams.y-flashlightShadowParams.z/max(.08,z-bias);
+            float visible=0;
+            [unroll] for(int y=-1;y<=1;++y)
+            [unroll] for(int x=-1;x<=1;++x){
+                float2 tap=uv+float2(x,y)*flashlightShadowParams.w;
+                visible+=depth<=flashlightShadowMap.SampleLevel(flashlightShadowSampler,tap,0)?1:0;
+            }
+            float spot=smoothstep(.895,.966,cone)*(.52+.48*smoothstep(.962,.998,cone));
+            float power=5.6*spot*(1-smoothstep(19,32,dist))/(1+.012*dist*dist);
+            float3 energy=albedo*float3(1,.96,.87)*power*(.28+.72*facing)*(visible/9);
+            flashlightContribution=beamWeight*energy/(1+.8*energy);
+        }
+    }
     if(i.material==-1 || abs(p.x)>4.81 || p.z< -4.81 || p.z>6.56 || p.y>6.12)
         return float4(saturate(daylight+flashlightContribution),1);
 
@@ -444,10 +564,12 @@ class GpuRenderer {
     Uint32 bulletHoleVertexCount=0;
     static constexpr Uint32 bulletHoleCapacity=64u*192u*sizeof(Vertex);
     SDL_GPUGraphicsPipeline* uiPipeline=nullptr;
+    Uint32 skyStart=0;
     SDL_GPUGraphicsPipeline* glassPipeline=nullptr;
     static constexpr Uint32 uiCapacity=120000*sizeof(Vertex);
     SDL_GPUTexture* depth=nullptr;
     SDL_GPUTexture* shadowMapTexture=nullptr;
+    SDL_GPUTexture* flashlightShadowMapTexture=nullptr;
     SDL_GPUSampler* shadowSamplerObject=nullptr;
     SDL_GPUGraphicsPipeline* shadowPipeline=nullptr;
     SDL_GPUGraphicsPipeline* solid=nullptr;
@@ -479,7 +601,7 @@ class GpuRenderer {
         info.format=SDL_GPU_SHADERFORMAT_DXBC;
         info.stage=vertex?SDL_GPU_SHADERSTAGE_VERTEX:SDL_GPU_SHADERSTAGE_FRAGMENT;
         info.num_uniform_buffers=vertex?2:(shadowFragment?0:1);
-        info.num_samplers=(!vertex&&!shadowFragment)?1:0;
+        info.num_samplers=(!vertex&&!shadowFragment)?2:0;
         SDL_GPUShader* shader=SDL_CreateGPUShader(device,&info);
         bytecode->Release();
         return shader;
@@ -573,6 +695,7 @@ public:
         SDL_WaitForGPUIdle(device);
         if(depth)SDL_ReleaseGPUTexture(device,depth);
         if(shadowMapTexture)SDL_ReleaseGPUTexture(device,shadowMapTexture);
+        if(flashlightShadowMapTexture)SDL_ReleaseGPUTexture(device,flashlightShadowMapTexture);
         if(shadowSamplerObject)SDL_ReleaseGPUSampler(device,shadowSamplerObject);
         if(shadowPipeline)SDL_ReleaseGPUGraphicsPipeline(device,shadowPipeline);
         if(vertices)SDL_ReleaseGPUBuffer(device,vertices);
@@ -603,6 +726,8 @@ public:
         SDL_GPUTextureCreateInfo sm{};sm.type=SDL_GPU_TEXTURETYPE_2D;sm.format=depthFormat;sm.usage=shadowUsage;
         sm.width=2048;sm.height=2048;sm.layer_count_or_depth=1;sm.num_levels=1;sm.sample_count=SDL_GPU_SAMPLECOUNT_1;
         shadowMapTexture=SDL_CreateGPUTexture(device,&sm);if(!shadowMapTexture){SDL_Log("Shadow map texture creation failed: %s",SDL_GetError());return false;}
+        sm.width=1024;sm.height=1024;
+        flashlightShadowMapTexture=SDL_CreateGPUTexture(device,&sm);if(!flashlightShadowMapTexture){SDL_Log("Flashlight shadow map creation failed: %s",SDL_GetError());return false;}
         SDL_GPUSamplerCreateInfo si{};si.min_filter=SDL_GPU_FILTER_NEAREST;si.mag_filter=SDL_GPU_FILTER_NEAREST;
         si.mipmap_mode=SDL_GPU_SAMPLERMIPMAPMODE_NEAREST;si.address_mode_u=SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
         si.address_mode_v=SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;si.address_mode_w=SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
@@ -640,7 +765,10 @@ public:
         bulletHoleTransfer=SDL_CreateGPUTransferBuffer(device,&bht);
         if(!bulletHoleBuffer||!bulletHoleTransfer)return false;
         if(!lines)SDL_Log("Wireframe unavailable; F1 will use solid rendering.");
-        Uint32 bytes=Uint32(mesh.size()*sizeof(Vertex));
+        constexpr Vertex skyTriangle[]={{{-1,-1,0},{},{},-8},{{3,-1,0},{},{},-8},{{-1,3,0},{},{},-8}};
+        skyStart=Uint32(mesh.size());
+        Uint32 meshBytes=Uint32(mesh.size()*sizeof(Vertex));
+        Uint32 bytes=meshBytes+sizeof(skyTriangle);
         SDL_GPUBufferCreateInfo b{};b.usage=SDL_GPU_BUFFERUSAGE_VERTEX;b.size=bytes;
         vertices=SDL_CreateGPUBuffer(device,&b);
         if(!vertices)return false;
@@ -649,7 +777,9 @@ public:
         if(!transfer)return false;
         void* data=SDL_MapGPUTransferBuffer(device,transfer,false);
         if(!data){SDL_ReleaseGPUTransferBuffer(device,transfer);return false;}
-        std::memcpy(data,mesh.data(),bytes);SDL_UnmapGPUTransferBuffer(device,transfer);
+        std::memcpy(data,mesh.data(),meshBytes);
+        std::memcpy(static_cast<Uint8*>(data)+meshBytes,skyTriangle,sizeof(skyTriangle));
+        SDL_UnmapGPUTransferBuffer(device,transfer);
         auto* cmd=SDL_AcquireGPUCommandBuffer(device);
         if(!cmd){SDL_ReleaseGPUTransferBuffer(device,transfer);return false;}
         auto* copy=SDL_BeginGPUCopyPass(cmd);
@@ -704,7 +834,7 @@ public:
         bulletHoleVertexCount=Uint32(mesh.size());
         return true;
     }
-    bool render(V pos,float yaw,float pitch,float playerGait,bool wire,Uint32 groundCount,Uint32 staticCount,Uint32 doorCount,bool open,Uint32 sheepStart,Uint32 sheepCount,Uint32 playerShadowStart,Uint32 playerShadowCount,const Uint32* legStart,const Uint32* legCount,float sheepX,float sheepZ,float sheepYaw,float gait,const std::vector<Vertex>& ui,Uint32 swordStart,Uint32 swordCount,float swingPhase,int attackType,float zx,float zz,float zy,float zg,float cowX,float cowZ,float cowYaw,float cowGait,bool flashlightOn,Uint32 flashlightStart,Uint32 flashlightCount,Uint32 rifleStart,Uint32 rifleCount,Uint32 flashStart,Uint32 flashCount,float kick,float reloadPose,float waterTime,const GrassContact* contacts){
+    bool render(V pos,float yaw,float pitch,float playerGait,bool wire,Uint32 groundCount,Uint32 staticCount,Uint32 doorCount,bool open,Uint32 sheepStart,Uint32 sheepCount,Uint32 playerShadowStart,Uint32 playerShadowCount,const Uint32* legStart,const Uint32* legCount,float sheepX,float sheepZ,float sheepYaw,float gait,const std::vector<Vertex>& ui,Uint32 swordStart,Uint32 swordCount,float swingPhase,int attackType,float zx,float zz,float zy,float zg,float cowX,float cowZ,float cowYaw,float cowGait,bool flashlightOn,Uint32 flashlightStart,Uint32 flashlightCount,Uint32 rifleStart,Uint32 rifleCount,Uint32 flashStart,Uint32 flashCount,float kick,float reloadPose,const MagazineEffects& magazines,float waterTime,float dayPhase,const GrassContact* contacts){
         auto* cmd=SDL_AcquireGPUCommandBuffer(device);
         if(!cmd)return false;
         SDL_GPUTexture* back=nullptr;Uint32 w=0,h=0;
@@ -728,7 +858,7 @@ public:
         float sy=std::sin(a),cy=std::cos(a),sp=std::sin(b),cp=std::cos(b);
         constexpr float n=.1f,f=150.f;
         float scale=1/std::tan(60.f*pi/360.f);
-        float camera[52+grassContactCount*4]={pos.x,pos.y,pos.z,0,cy,0,sy,0,
+        float camera[52+grassContactCount*4+160]={pos.x,pos.y,pos.z,0,cy,0,sy,0,
             -sy*sp,cp,cy*sp,0,sy*cp,sp,-cy*cp,0,
             scale*float(h)/float(w),scale,f/(f-n),-n*f/(f-n),sheepX,sheepZ,sheepYaw,1,0,0,0,gait,swingPhase,float(attackType),doorAngle,0,zx,zz,zy,zg,kick,reloadPose,flashCount?1.f:0.f,waterTime};
         camera[40]=pos.x;camera[41]=pos.z;camera[42]=yaw*pi/180.f;camera[43]=pos.y-1.65f;
@@ -741,10 +871,17 @@ public:
             camera[54+i*4]=contacts[i].y;
             camera[55+i*4]=contacts[i].strength;
         }
+        float* axes=camera+52+grassContactCount*4;
+        MagazineEffects::gun(reloadPose,kick).pack(axes);
+        MagazineEffects::held(reloadPose,kick).pack(axes+16);
+        for(size_t i=0;i<magazines.drops.size();++i)
+            magazines.drops[i].pose.pack(axes+32+i*16);
         // Build a directional-light view centred on the playable outdoor area.
-        // One game day lasts 20 real minutes; start at 08:00.
-        const float sunAngle=waterTime*0.012f;
-        V sun{-0.48f+0.10f*std::sin(sunAngle),0.82f,0.42f+0.08f*std::cos(sunAngle)};
+        const float solarAngle=2.f*pi*dayPhase-pi*.5f;
+        const float solarElevation=std::sin(solarAngle);
+        const float solarAzimuth=2.f*pi*(dayPhase-.25f);
+        const float horizontalSun=std::cos(solarAngle);
+        V sun{horizontalSun*std::cos(solarAzimuth),solarElevation,-horizontalSun*std::sin(solarAzimuth)};
         const float daylightAmount=std::clamp((sun.y+.10f)/.30f,0.f,1.f);
         const float dayBlend=daylightAmount*daylightAmount*(3.f-2.f*daylightAmount);
         const float twilight=dayBlend*(1.f-std::clamp(sun.y/.45f,0.f,1.f));
@@ -754,6 +891,13 @@ public:
         V worldUp{0,1,0};
         V lightRight=cross(worldUp,lightForward);
         float rightLength=std::sqrt(lightRight.x*lightRight.x+lightRight.y*lightRight.y+lightRight.z*lightRight.z);
+        // At solar noon the light direction approaches world-up; choose a
+        // secondary reference axis to keep the shadow camera basis well-defined.
+        if(rightLength<.001f){
+            worldUp={0,0,1};
+            lightRight=cross(worldUp,lightForward);
+            rightLength=std::sqrt(lightRight.x*lightRight.x+lightRight.y*lightRight.y+lightRight.z*lightRight.z);
+        }
         lightRight={lightRight.x/rightLength,lightRight.y/rightLength,lightRight.z/rightLength};
         V lightUp=cross(lightForward,lightRight);
         float upLength=std::sqrt(lightUp.x*lightUp.x+lightUp.y*lightUp.y+lightUp.z*lightUp.z);
@@ -765,7 +909,7 @@ public:
             {lightRight.x,lightRight.y,lightRight.z,0},{lightUp.x,lightUp.y,lightUp.z,0},
             {lightForward.x,lightForward.y,lightForward.z,0},
             {1.f/shadowRadius,1.f/shadowDepthRange,.0015f,1.f/shadowMapResolution}};
-        float shadowCamera[52+grassContactCount*4];std::memcpy(shadowCamera,camera,sizeof(camera));
+        float shadowCamera[52+grassContactCount*4+160];std::memcpy(shadowCamera,camera,sizeof(camera));
         shadowCamera[0]=shadowCenterWorld.x;shadowCamera[1]=shadowCenterWorld.y;shadowCamera[2]=shadowCenterWorld.z;
         shadowCamera[4]=lightRight.x;shadowCamera[5]=lightRight.y;shadowCamera[6]=lightRight.z;
         shadowCamera[8]=lightUp.x;shadowCamera[9]=lightUp.y;shadowCamera[10]=lightUp.z;
@@ -786,26 +930,89 @@ public:
         SDL_DrawGPUPrimitives(shadowPass,sheepCount,1,sheepStart,0);
         SDL_DrawGPUPrimitives(shadowPass,playerShadowCount,1,playerShadowStart,0);
         SDL_EndGPURenderPass(shadowPass);
+        // A separate perspective shadow pass follows the player's flashlight.
+        // Offset the emitter from the eye so occluders cast visible shadows.
+        V forward{sy*cp,sp,-cy*cp},right{cy,0,sy},up{-sy*sp,cp,cy*sp};
+        V offset=plus(plus(times(right,.36f),times(up,-.265f)),times(forward,.28f));
+        V lightPos=plus(pos,offset);
+        if(flashlightOn){
+            V hit,n;
+            float reach=std::sqrt(.36f*.36f+.265f*.265f+.28f*.28f);
+            if(raycastWorld(pos,unit(offset),house,SIZE_MAX,SIZE_MAX,reach+.08f,hit,n)){
+                V d=sub(hit,pos);
+                float length=std::sqrt(d.x*d.x+d.y*d.y+d.z*d.z);
+                lightPos=plus(pos,times(unit(offset),std::max(0.f,length-.09f)));
+            }
+        }
+        V flashForward=unit(sub(plus(pos,times(forward,6.f)),lightPos));
+        V flashRight=unit(cross(flashForward,up)),flashUp=cross(flashRight,flashForward);
+        constexpr float flashNear=.08f,flashDepth=32.f,flashScale=1.7320508f;
+        const float depthA=flashDepth/(flashDepth-flashNear),depthB=flashNear*depthA;
+        if(flashlightOn){
+            constexpr float flashRadius=15.f;
+            float flashShadowData[5][4]={{lightPos.x,lightPos.y,lightPos.z,1},
+                {flashRight.x,flashRight.y,flashRight.z,0},
+                {flashUp.x,flashUp.y,flashUp.z,0},
+                {flashForward.x,flashForward.y,flashForward.z,0},
+                {1.f/flashRadius,1.f/flashDepth,.0025f,1.f/1024.f}};
+            float flashCamera[52+grassContactCount*4+160];std::memcpy(flashCamera,camera,sizeof(camera));
+            flashCamera[0]=lightPos.x;flashCamera[1]=lightPos.y;flashCamera[2]=lightPos.z;
+            flashCamera[4]=flashRight.x;flashCamera[5]=flashRight.y;flashCamera[6]=flashRight.z;
+            flashCamera[8]=flashUp.x;flashCamera[9]=flashUp.y;flashCamera[10]=flashUp.z;
+            flashCamera[12]=flashForward.x;flashCamera[13]=flashForward.y;flashCamera[14]=flashForward.z;
+            // Perspective cone projection: 60-degree vertical field of view.
+            flashCamera[16]=flashScale;flashCamera[17]=flashScale;
+            flashCamera[18]=depthA;flashCamera[19]=-depthB;
+            SDL_PushGPUVertexUniformData(cmd,0,flashCamera,sizeof(flashCamera));
+            SDL_PushGPUVertexUniformData(cmd,1,flashShadowData,sizeof(flashShadowData));
+            SDL_GPUDepthStencilTargetInfo flashDepthTarget{};flashDepthTarget.texture=flashlightShadowMapTexture;
+            flashDepthTarget.clear_depth=1.f;flashDepthTarget.load_op=SDL_GPU_LOADOP_CLEAR;
+            flashDepthTarget.store_op=SDL_GPU_STOREOP_STORE;flashDepthTarget.cycle=true;
+            flashDepthTarget.stencil_load_op=SDL_GPU_LOADOP_DONT_CARE;
+            flashDepthTarget.stencil_store_op=SDL_GPU_STOREOP_DONT_CARE;
+            auto* flashPass=SDL_BeginGPURenderPass(cmd,nullptr,0,&flashDepthTarget);
+            if(!flashPass){SDL_Log("Flashlight shadow pass failed: %s",SDL_GetError());SDL_CancelGPUCommandBuffer(cmd);return false;}
+            SDL_BindGPUGraphicsPipeline(flashPass,shadowPipeline);
+            SDL_BindGPUVertexBuffers(flashPass,0,&shadowBinding,1);
+            SDL_DrawGPUPrimitives(flashPass,groundCount,1,0,0);
+            SDL_DrawGPUPrimitives(flashPass,sheepStart-groundCount,1,groundCount,0);
+            SDL_DrawGPUPrimitives(flashPass,doorCount,1,staticCount,0);
+            SDL_DrawGPUPrimitives(flashPass,sheepCount,1,sheepStart,0);
+            // The camera proxy would block the player's own beam.
+            if(!magazines.drops.empty())
+                SDL_DrawGPUPrimitives(flashPass,magazines.count,Uint32(magazines.drops.size()),magazines.start,0);
+            SDL_EndGPURenderPass(flashPass);
+        }
         SDL_PushGPUVertexUniformData(cmd,0,camera,sizeof(camera));
         SDL_PushGPUVertexUniformData(cmd,1,shadowData,sizeof(shadowData));
-        SDL_GPUTextureSamplerBinding sunShadowBinding{};sunShadowBinding.texture=shadowMapTexture;sunShadowBinding.sampler=shadowSamplerObject;
+        SDL_GPUTextureSamplerBinding shadowBindings[2]{};
+        shadowBindings[0].texture=shadowMapTexture;shadowBindings[0].sampler=shadowSamplerObject;
+        shadowBindings[1].texture=flashlightShadowMapTexture;shadowBindings[1].sampler=shadowSamplerObject;
         SDL_GPUColorTargetInfo color{};color.texture=back;
         color.clear_color={.025f+.505f*dayBlend+.30f*twilight,.035f+.745f*dayBlend-.22f*twilight,.09f+.86f*dayBlend-.35f*twilight,1};color.load_op=SDL_GPU_LOADOP_CLEAR;color.store_op=SDL_GPU_STOREOP_STORE;
         SDL_GPUDepthStencilTargetInfo d{};d.texture=depth;d.clear_depth=1;
         d.load_op=SDL_GPU_LOADOP_CLEAR;d.store_op=SDL_GPU_STOREOP_DONT_CARE;
         d.stencil_load_op=SDL_GPU_LOADOP_DONT_CARE;d.stencil_store_op=SDL_GPU_STOREOP_DONT_CARE;d.cycle=true;
-        float lighting[404][4]={{HX,0,HZ,0},{pos.x,pos.y,pos.z,0}};
+        float lighting[409][4]={{HX,0,HZ,dayPhase},{pos.x,pos.y,pos.z,waterTime}};
         for(int i=0;i<8;++i){
             auto& l=lighting[i+2];
             l[0]=houseLamps[i].x;l[1]=houseLamps[i].y+.29f;l[2]=houseLamps[i].z;
             l[3]=l[2]>4.78f?1.35f:2.65f;
         }
         lighting[10][0]=sun.x;lighting[10][1]=sun.y;lighting[10][2]=sun.z;lighting[10][3]=(sunShadows?0.f:1.f)+(grassTexture?0.f:2.f);
-        float flashYaw=yaw*pi/180.f,flashPitch=pitch*pi/180.f;
-        lighting[403][0]=std::sin(flashYaw)*std::cos(flashPitch);
-        lighting[403][1]=std::sin(flashPitch);
-        lighting[403][2]=-std::cos(flashYaw)*std::cos(flashPitch);
+        auto setLightVector=[&](int slot,V v){
+            lighting[slot][0]=v.x;lighting[slot][1]=v.y;lighting[slot][2]=v.z;
+        };
+        setLightVector(403,flashForward);
         lighting[403][3]=flashlightOn?1.f:0.f;
+        setLightVector(404,lightPos);
+        setLightVector(405,flashRight);
+        setLightVector(406,flashUp);
+        setLightVector(407,flashForward);
+        lighting[408][0]=flashScale;
+        lighting[408][1]=depthA;
+        lighting[408][2]=depthB;
+        lighting[408][3]=1.f/1024.f;
         // Select nearby opaque collision proxies for each lamp. All coordinates
         // are house-local, matching the existing indoor lighting shader.
         for(int k=0;k<8;++k){
@@ -840,10 +1047,13 @@ public:
         }
         SDL_PushGPUFragmentUniformData(cmd,0,lighting,sizeof(lighting));
         auto* pass=SDL_BeginGPURenderPass(cmd,&color,1,&d);
-        SDL_BindGPUGraphicsPipeline(pass,solid);
-        SDL_BindGPUFragmentSamplers(pass,0,&sunShadowBinding,1);
+        // The sky has no depth writes. Draw scenery over it, then glass and HUD.
+        SDL_BindGPUGraphicsPipeline(pass,uiPipeline);
+        SDL_BindGPUFragmentSamplers(pass,0,shadowBindings,2);
         SDL_GPUBufferBinding binding{};binding.buffer=vertices;
         SDL_BindGPUVertexBuffers(pass,0,&binding,1);
+        SDL_DrawGPUPrimitives(pass,3,1,skyStart,0);
+        SDL_BindGPUGraphicsPipeline(pass,solid);
         SDL_DrawGPUPrimitives(pass,groundCount,1,0,0);
         if(wire&&lines)SDL_BindGPUGraphicsPipeline(pass,lines);
         SDL_DrawGPUPrimitives(pass,sheepStart-groundCount,1,groundCount,0);
@@ -865,7 +1075,13 @@ public:
             SDL_DrawGPUPrimitives(pass,bulletHoleVertexCount,1,0,0);
             SDL_BindGPUVertexBuffers(pass,0,&binding,1);
         }
+        if(!magazines.drops.empty()){
+            SDL_BindGPUGraphicsPipeline(pass,solid);
+            SDL_DrawGPUPrimitives(pass,magazines.count,Uint32(magazines.drops.size()),magazines.start,0);
+        }
         // Draw glass after opaque geometry, farthest first, keeping opaque depth testing.
+        binding.buffer=vertices;
+        SDL_BindGPUVertexBuffers(pass,0,&binding,1);
         SDL_BindGPUGraphicsPipeline(pass,glassPipeline);
         auto panes=glassRanges;
         auto distance=[&](const GlassRange& p){V d=sub(p.center,pos);return d.x*d.x+d.y*d.y+d.z*d.z;};
@@ -882,6 +1098,8 @@ public:
             if(flashlightCount)SDL_DrawGPUPrimitives(pass,flashlightCount,1,flashlightStart,0);
             if(swordCount)SDL_DrawGPUPrimitives(pass,swordCount,1,swordStart,0);
             if(rifleCount)SDL_DrawGPUPrimitives(pass,rifleCount,1,rifleStart,0);
+            if(rifleCount && magazines.count && (reloadPose<=MagazineEffects::release || reloadPose>=.35f))
+                SDL_DrawGPUPrimitives(pass,magazines.count,1,magazines.start+magazines.count,0);
             if(rifleCount&&flashCount)SDL_DrawGPUPrimitives(pass,flashCount,1,flashStart,0);
         }
         if(uiBytes){
