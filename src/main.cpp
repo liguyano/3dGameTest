@@ -1123,20 +1123,21 @@ int main(int,char**){
     // CPU mesh is no longer needed after upload. Collision blocks remain on CPU.
     std::vector<Vertex>().swap(sceneVertices);
     SDL_SetWindowRelativeMouseMode(w,true);
-    // Spawn in the open central meadow. Choose the first collision-free
-    // point and place the camera exactly one eye-height above the real terrain.
+    // Spawn above the open central meadow, then let gravity settle the
+    // player onto the terrain. Starting slightly airborne avoids an initial
+    // ground-contact state being mistaken for a raised floor/platform.
     V pos{0,0,0};
     bool spawnFound=false;
     const V spawnCandidates[]={{0,0,0},{-2.5f,0,0},{2.5f,0,0},{0,0,3.0f},{0,0,-3.0f},{-4.0f,0,3.0f},{4.0f,0,3.0f}};
     for(const V& candidate:spawnCandidates){
         float floor=terrainHeight(candidate.x,candidate.z);
-        if(!blocked(candidate.x,floor+.04f,candidate.z)){
-            pos={candidate.x,floor+eye+.04f,candidate.z};
+        if(!blocked(candidate.x,floor+.10f,candidate.z)){
+            pos={candidate.x,floor+eye+1.25f,candidate.z};
             spawnFound=true;break;
         }
     }
-    if(!spawnFound)pos={0,terrainHeight(0,0)+eye+.10f,0};
-    float yaw=0,pitch=0,vy=0; bool fly=false, grounded=true;
+    if(!spawnFound)pos={0,terrainHeight(0,0)+eye+1.25f,0};
+    float yaw=0,pitch=0,vy=0; bool fly=false, grounded=false;
     bool seatedOnSofa=false,seatTransition=false;
     V preSitPosition{},seatMoveStart{},seatMoveTarget{};
     float preSitYaw=0,preSitPitch=0,seatYawStart=0,seatYawTarget=0;
