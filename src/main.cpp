@@ -1465,8 +1465,17 @@ int main(int,char**){
                 V coreColor{1.f,.96f,.78f};
                 V glowColor{1.f,.72f+.12f*(1.f-lowSun),.34f};
                 V rimColor{.52f,.72f,.88f}; // blends softly into the daytime sky
+                // Build a camera-facing billboard in world space, far away from the player.
+                // It is rendered with depth testing, so nearby buildings and terrain hide it.
+                const V sunCenter{pos.x+sunDir.x*420.f,pos.y+sunDir.y*420.f,pos.z+sunDir.z*420.f};
+                const V billboardRight{camRight.x,camRight.y,camRight.z};
+                const V billboardUp{camUp.x,camUp.y,camUp.z};
+                const float worldRadius=7.5f;
                 auto addVertex=[&](float x,float y,V color){
-                    uiMesh.push_back({{x-.43f,y+.39f,.28f},{0,0,1},color,-7.f});
+                    V p{sunCenter.x+billboardRight.x*x*worldRadius+billboardUp.x*y*worldRadius,
+                        sunCenter.y+billboardRight.y*x*worldRadius+billboardUp.y*y*worldRadius,
+                        sunCenter.z+billboardRight.z*x*worldRadius+billboardUp.z*y*worldRadius};
+                    uiMesh.push_back({p,{0,0,1},color,0.f});
                 };
                 auto addBand=[&](float inner,float outer,V innerColor,V outerColor){
                     for(int i=0;i<sunSegments;++i){
