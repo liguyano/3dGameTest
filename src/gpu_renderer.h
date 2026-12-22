@@ -30,6 +30,7 @@ cbuffer Camera : register(b0, space1) {
     float4 rifle; // cosmetic animation, reload animation, flash, environment time
     float4 playerShadow; // world x, world z, yaw radians, feet world height
     float4 playerShadowMotion; // gait amount, reserved
+    float4 cow; // world x, world z, yaw, gait
     float4 grassContacts[8]; // x,z,terrain height, remaining pressure
 };
 cbuffer ShadowMatrices : register(b1, space1) {
@@ -165,6 +166,10 @@ VSOutput VSMain(VSInput i) {
         float s=sin(weapon.z),c=cos(weapon.z);
         worldPos=float3(9.05+c*i.pos.x+s*i.pos.z,.12+i.pos.y,-2.20-s*i.pos.x+c*i.pos.z);
         normal=float3(c*normal.x+s*normal.z,normal.y,-s*normal.x+c*normal.z);
+    }else if(i.part==15.f){
+        float sn=sin(cow.z),cs=cos(cow.z);
+        worldPos=float3(cow.x+cs*i.pos.x+sn*i.pos.z,i.pos.y,cow.y-sn*i.pos.x+cs*i.pos.z);
+        normal=float3(cs*normal.x+sn*normal.z,normal.y,-sn*normal.x+cs*normal.z);
     }else if(i.part>9.5){
         float3 q=i.pos;
         float3 pivot=float3(0,0,0);
@@ -684,7 +689,7 @@ public:
         bulletHoleVertexCount=Uint32(mesh.size());
         return true;
     }
-    bool render(V pos,float yaw,float pitch,float playerGait,bool wire,Uint32 groundCount,Uint32 staticCount,Uint32 doorCount,bool open,Uint32 sheepStart,Uint32 sheepCount,Uint32 playerShadowStart,Uint32 playerShadowCount,const Uint32* legStart,const Uint32* legCount,float sheepX,float sheepYaw,float gait,const std::vector<Vertex>& ui,Uint32 swordStart,Uint32 swordCount,float swingPhase,int attackType,float zx,float zz,float zy,float zg,Uint32 rifleStart,Uint32 rifleCount,Uint32 flashStart,Uint32 flashCount,float kick,float reloadPose,float waterTime,const GrassContact* contacts){
+    bool render(V pos,float yaw,float pitch,float playerGait,bool wire,Uint32 groundCount,Uint32 staticCount,Uint32 doorCount,bool open,Uint32 sheepStart,Uint32 sheepCount,Uint32 playerShadowStart,Uint32 playerShadowCount,const Uint32* legStart,const Uint32* legCount,float sheepX,float sheepYaw,float gait,const std::vector<Vertex>& ui,Uint32 swordStart,Uint32 swordCount,float swingPhase,int attackType,float zx,float zz,float zy,float zg,float cowX,float cowZ,float cowYaw,float cowGait,Uint32 rifleStart,Uint32 rifleCount,Uint32 flashStart,Uint32 flashCount,float kick,float reloadPose,float waterTime,const GrassContact* contacts){
         auto* cmd=SDL_AcquireGPUCommandBuffer(device);
         if(!cmd)return false;
         SDL_GPUTexture* back=nullptr;Uint32 w=0,h=0;
@@ -708,17 +713,18 @@ public:
         float sy=std::sin(a),cy=std::cos(a),sp=std::sin(b),cp=std::cos(b);
         constexpr float n=.1f,f=150.f;
         float scale=1/std::tan(60.f*pi/360.f);
-        float camera[48+grassContactCount*4]={pos.x,pos.y,pos.z,0,cy,0,sy,0,
+        float camera[52+grassContactCount*4]={pos.x,pos.y,pos.z,0,cy,0,sy,0,
             -sy*sp,cp,cy*sp,0,sy*cp,sp,-cy*cp,0,
             scale*float(h)/float(w),scale,f/(f-n),-n*f/(f-n),sheepX,3.5f,sheepYaw,1,0,0,0,gait,swingPhase,float(attackType),doorAngle,0,zx,zz,zy,zg,kick,reloadPose,flashCount?1.f:0.f,waterTime};
         camera[40]=pos.x;camera[41]=pos.z;camera[42]=yaw*pi/180.f;camera[43]=pos.y-1.65f;
         camera[44]=playerGait;camera[45]=0;camera[46]=0;camera[47]=0;
+        camera[48]=cowX;camera[49]=cowZ;camera[50]=cowYaw;camera[51]=cowGait;
         static_assert(grassContactCount==8,"HLSL and camera contact counts must match");
         for(int i=0;i<grassContactCount;++i){
-            camera[48+i*4]=contacts[i].x;
-            camera[49+i*4]=contacts[i].z;
-            camera[50+i*4]=contacts[i].y;
-            camera[51+i*4]=contacts[i].strength;
+            camera[52+i*4]=contacts[i].x;
+            camera[53+i*4]=contacts[i].z;
+            camera[54+i*4]=contacts[i].y;
+            camera[55+i*4]=contacts[i].strength;
         }
         // Build a directional-light view centred on the playable outdoor area.
         // One game day lasts 20 real minutes; start at 08:00.
