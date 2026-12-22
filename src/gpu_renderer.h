@@ -402,10 +402,11 @@ float4 PSMain(VSOutput i):SV_Target0 {
     float flashRange=saturate(1-flashDistance/26.f);
     float flashFacing=.22+.78*saturate(dot(normalWS,-flashDirection));
     float3 flashShadowRel=i.surface-flashlightShadowCenter.xyz;
+    float flashViewZ=max(dot(flashShadowRel,flashlightShadowForward.xyz),.1);
     float3 flashShadowCoord=float3(
-        dot(flashShadowRel,flashlightShadowRight.xyz)*flashlightShadowParams.x,
-        dot(flashShadowRel,flashlightShadowUp.xyz)*flashlightShadowParams.x,
-        dot(flashShadowRel,flashlightShadowForward.xyz)*flashlightShadowParams.y+.5);
+        dot(flashShadowRel,flashlightShadowRight.xyz)*flashlightShadowParams.x/flashViewZ,
+        dot(flashShadowRel,flashlightShadowUp.xyz)*flashlightShadowParams.x/flashViewZ,
+        flashlightShadowParams.y-flashlightShadowParams.z/flashViewZ);
     float flashShadow=1.0;
     if(flashlightDirection.w>.5 && flashlightShadowParams.w>.5 &&
        all(abs(flashShadowCoord.xy)<=1.0) && flashShadowCoord.z>=0.0 && flashShadowCoord.z<=1.0){
@@ -834,8 +835,10 @@ public:
             flashCamera[8]=flashUp.x;flashCamera[9]=flashUp.y;flashCamera[10]=flashUp.z;
             flashCamera[12]=flashForward.x;flashCamera[13]=flashForward.y;flashCamera[14]=flashForward.z;
             // Perspective cone projection: 60-degree vertical field of view.
-            flashCamera[16]=1.7320508f/flashRadius;flashCamera[17]=1.7320508f/flashRadius;
-            flashCamera[18]=flashDepth;flashCamera[19]=0.f;
+            constexpr float flashNear=.1f;
+            flashCamera[16]=1.7320508f;flashCamera[17]=1.7320508f;
+            flashCamera[18]=flashDepth/(flashDepth-flashNear);
+            flashCamera[19]=-flashNear*flashDepth/(flashDepth-flashNear);
             SDL_PushGPUVertexUniformData(cmd,0,flashCamera,sizeof(flashCamera));
             SDL_PushGPUVertexUniformData(cmd,1,flashShadowData,sizeof(flashShadowData));
             SDL_GPUDepthStencilTargetInfo flashDepthTarget{};flashDepthTarget.texture=flashlightShadowMapTexture;
@@ -887,8 +890,11 @@ public:
         lighting[405][0]=flashRight.x;lighting[405][1]=flashRight.y;lighting[405][2]=flashRight.z;
         lighting[406][0]=flashUp.x;lighting[406][1]=flashUp.y;lighting[406][2]=flashUp.z;
         lighting[407][0]=flashDir.x;lighting[407][1]=flashDir.y;lighting[407][2]=flashDir.z;
-        lighting[408][0]=1.f/15.f;lighting[408][1]=1.f/28.f;
-        lighting[408][2]=.0025f;lighting[408][3]=flashlightOn?1.f:0.f;
+        constexpr float flashNear=.1f,flashFar=28.f;
+        lighting[408][0]=1.7320508f;
+        lighting[408][1]=flashFar/(flashFar-flashNear);
+        lighting[408][2]=flashNear*flashFar/(flashFar-flashNear);
+        lighting[408][3]=flashlightOn?1.f:0.f;
         // Select nearby opaque collision proxies for each lamp. All coordinates
         // are house-local, matching the existing indoor lighting shader.
         for(int k=0;k<8;++k){
