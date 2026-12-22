@@ -1402,7 +1402,7 @@ int main(int,char**){
         bool showSword=!settingsOpen&&!inventory.open&&inventory.swordEquipped()&&swordCount>0;
         bool grassTouching=!fly&&grounded&&std::abs(pos.y-eye-terrainHeight(pos.x,pos.z))<.23f;
         grassInteraction.update(pos,animalDt,grassTouching);
-        if(!renderer.render(pos,yaw,pitch,seatedOnSofa?0.f:playerGait,wire,terrainCount,staticCount,doorCount,doorOpen,sheepStart,sheepCount,playerShadowStart,seatedOnSofa?0u:playerShadowCount,legStart,legCount,actualX,actualYaw,gait,uiMesh,swordStart,showSword?swordCount:0,swingTime/swingDuration,attackType,zombieX,zombieZ,zombieYaw,std::sin(zombiePhase)*zombieGait,cowX,cowZ,cowYaw,cowGait*std::sin(cowPhase),rifleStart,showRifle?rifleCount:0,flashStart,showRifle&&shotEffect>.12f?flashCount:0,shotEffect/.18f,reloadTime>0?std::sin(pi*reloadTime/1.2f):0.f,sheepTime,grassInteraction.contacts)){
+        if(!renderer.render(pos,yaw,pitch,seatedOnSofa?0.f:playerGait,wire,terrainCount,staticCount,doorCount,doorOpen,sheepStart,sheepCount,playerShadowStart,seatedOnSofa?0u:playerShadowCount,legStart,legCount,actualX,actualZ,actualYaw,gait,uiMesh,swordStart,showSword?swordCount:0,swingTime/swingDuration,attackType,zombieX,zombieZ,zombieYaw,std::sin(zombiePhase)*zombieGait,cowX,cowZ,cowYaw,cowGait*std::sin(cowPhase),rifleStart,showRifle?rifleCount:0,flashStart,showRifle&&shotEffect>.12f?flashCount:0,shotEffect/.18f,reloadTime>0?std::sin(pi*reloadTime/1.2f):0.f,sheepTime,grassInteraction.contacts)){
             SDL_Log("SDL_GPU rendering failed: %s",SDL_GetError());running=false;
         }
     }
