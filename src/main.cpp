@@ -1439,11 +1439,14 @@ int main(int,char**){
         // The dedicated sky dome/gradient can be layered in after its depth path is validated.
         if(!settingsOpen&&!inventory.open){
             constexpr int sunSegments=40;
-            constexpr float sunCx=.58f,sunCy=-.66f,sunRadius=.052f;
+            // Use the renderer's view-model clip-space path (part < -6.5).
+            // Ordinary world-space vertices at z=0 are behind the camera and invisible.
+            constexpr float sunCx=.43f,sunCy=.52f,sunRadius=.055f;
+            constexpr float sunZ=.28f;
             auto addSunTriangle=[&](float ax,float ay,float bx,float by,float cx,float cy,V color){
-                uiMesh.push_back({{ax,ay,0},{0,0,1},color,-.75f});
-                uiMesh.push_back({{bx,by,0},{0,0,1},color,-.75f});
-                uiMesh.push_back({{cx,cy,0},{0,0,1},color,-.75f});
+                uiMesh.push_back({{ax,ay,sunZ},{0,0,1},color,-7.f});
+                uiMesh.push_back({{bx,by,sunZ},{0,0,1},color,-7.f});
+                uiMesh.push_back({{cx,cy,sunZ},{0,0,1},color,-7.f});
             };
             for(int i=0;i<sunSegments;++i){
                 float a0=2*pi*i/sunSegments,a1=2*pi*(i+1)/sunSegments;
