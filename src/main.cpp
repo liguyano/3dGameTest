@@ -879,7 +879,9 @@ struct GrassInteraction {
 #include "model_loader.inc"
 #include "nameplate.inc"
 #include "picture_image.inc"
+#include "magazine.h"
 #include "gpu_renderer.h"
+#include "game_clock.h"
 #include "inventory.inc"
 int main(int,char**){
     if(!SDL_Init(SDL_INIT_VIDEO)){SDL_Log("%s",SDL_GetError());return 1;}
@@ -1077,10 +1079,22 @@ int main(int,char**){
     Uint32 swordCount=Uint32(sceneVertices.size())-swordStart;
     for(Uint32 i=swordStart;i<sceneVertices.size();++i)sceneVertices[i].part=-3;
     if(!swordCount)SDL_Log("Sword model missing: copy assets/models/medieval_sword.glb");
+    MagazineEffects magazines;
+    magazines.start=Uint32(sceneVertices.size());
+    const std::string magPath=std::string(SDL_GetBasePath()?SDL_GetBasePath():"")+"assets/models/rifle_magazine.glb";
+    if(!loadGLB(magPath.c_str(),0,0,0,1,false))
+        loadGLB("assets/models/rifle_magazine.glb",0,0,0,1,false);
+    magazines.count=Uint32(sceneVertices.size())-magazines.start;
+    // Keep separate draw ranges for world instances and the first-person pass.
+    for(Uint32 j=0;j<magazines.count;++j){
+        auto& v=sceneVertices[magazines.start+j];
+        v.part=.375f;
+        Vertex held=v;held.part=-6;sceneVertices.push_back(held);
+    }
     Uint32 rifleStart=Uint32(sceneVertices.size());
     std::string riflePath=std::string(SDL_GetBasePath()?SDL_GetBasePath():"")+"assets/models/modern_rifle_game_prop.glb";
-    if(!loadGLB(riflePath.c_str(),0,0,0,1,false))
-        loadGLB("assets/models/modern_rifle_game_prop.glb",0,0,0,1,false);
+    if(!loadGLB(riflePath.c_str(),0,0,0,1,false,false,magazines.count!=0))
+        loadGLB("assets/models/modern_rifle_game_prop.glb",0,0,0,1,false,false,magazines.count!=0);
     Uint32 rifleCount=Uint32(sceneVertices.size())-rifleStart;
     float muzzle=0;
     for(size_t j=rifleStart;j<sceneVertices.size();++j){
@@ -1106,8 +1120,28 @@ int main(int,char**){
     Uint32 flashCount=Uint32(sceneVertices.size())-flashStart;
     // First-person flashlight: a compact dark handle and pale front lens.
     Uint32 flashlightStart=Uint32(sceneVertices.size());
-    meshPush();meshColor(.075f,.082f,.09f);meshScale(.075f,.075f,.34f);cube();meshPop();
-    meshPush();meshTranslate(0,-.035f,.30f);meshColor(.72f,.78f,.82f);meshScale(.058f,.058f,.045f);cube();meshPop();
+    // Tapered barrel with rubber grip, brass ring and a recessed lens.
+    auto torchBand=[](float z0,float z1,float r0,float r1,V color){
+        auto rim=[](int i,float r,float z){
+            float a=i*pi/12.f;
+            return V{r*std::cos(a),r*std::sin(a),z};
+        };
+        for(int i=0;i<24;++i){
+            float shade=.69f+.31f*std::sin((i+.5f)*pi/12);
+            meshColor(color.x*shade,color.y*shade,color.z*shade);
+            quad(rim(i,r0,z0),rim(i+1,r0,z0),rim(i+1,r1,z1),rim(i,r1,z1));
+        }
+    };
+    V rubber{.16f,.19f,.23f},steel{.34f,.39f,.44f},amber{1,.61f,.15f};
+    torchBand(-.26f,-.26f,0,.05f,steel);
+    torchBand(-.26f,.08f,.05f,.05f,rubber);
+    for(int i=0;i<9;i++)torchBand(-.23f+.027f*i,-.222f+.027f*i,.052f,.052f,steel);
+    torchBand(.08f,.15f,.05f,.083f,steel);
+    torchBand(.15f,.24f,.083f,.083f,rubber);
+    torchBand(.162f,.18f,.084f,.084f,amber);
+    torchBand(.24f,.24f,.083f,.071f,steel);
+    torchBand(.24f,.235f,.071f,0,{.88f,.91f,.92f});
+    meshColor(1,1,1);
     for(size_t j=flashlightStart;j<sceneVertices.size();++j)sceneVertices[j].part=-7.f;
     Uint32 flashlightCount=Uint32(sceneVertices.size())-flashlightStart;
     Uint32 playerShadowStart=Uint32(sceneVertices.size());
@@ -1160,7 +1194,7 @@ int main(int,char**){
         {HX-3.30f,HZ+3.22f,-pi*.5f,"desk chair"}
     };
     GrassInteraction grassInteraction;
-    bool running=true,locked=true,wire=false,settingsOpen=false,flashlightOn=false;
+    bool running=true,locked=true,wire=false,settingsOpen=false,flashlightOn=true;
     auto toggleSettings=[&](){settingsOpen=!settingsOpen;locked=!settingsOpen;SDL_SetWindowRelativeMouseMode(w,locked);};
     Inventory inventory;
     int rounds=12,reserve=48;
@@ -1189,6 +1223,30 @@ int main(int,char**){
         return std::abs(hitX-pictureX)<=.42f&&
                hitY>=pictureY+.05f&&hitY<=pictureY+.63f;
     };
+    enum class Action { None, Stand, Picture, Sit, Door };
+    struct Interaction {
+        Action action;
+        const char* prompt;
+        const SitSpot* seat=nullptr;
+    };
+    // Both the HUD and E use this priority and the same distance checks.
+    auto interaction=[&]()->Interaction{
+        if(seatTransition)return {Action::None,nullptr};
+        if(seatedOnSofa)return {Action::Stand,"STAND UP"};
+        if(lookingAtPicture())return {Action::Picture,"CHANGE PICTURE"};
+        if(!fly && pos.y<3){
+            const SitSpot* nearest=nullptr;
+            float best=1.45f;
+            for(const auto& seat:sitSpots){
+                float d=std::hypot(pos.x-seat.x,pos.z-seat.z);
+                if(d<best){best=d;nearest=&seat;}
+            }
+            if(nearest)return {Action::Sit,"SIT DOWN",nearest};
+            if(std::hypot(pos.x-HX,pos.z-(HZ+4.8f))<3)
+                return {Action::Door,doorOpen?"CLOSE DOOR":"OPEN DOOR"};
+        }
+        return {Action::None,nullptr};
+    };
     auto chooseAndLoadPicture=[&](){
         const bool restoreMouse=locked;
         if(restoreMouse){SDL_SetWindowRelativeMouseMode(w,false);locked=false;}
@@ -1203,6 +1261,15 @@ int main(int,char**){
         }
         if(restoreMouse){SDL_SetWindowRelativeMouseMode(w,true);locked=true;}
     };
+    GameClock clock;
+    bool chatting=false;
+    std::string chatInput,chatReply;
+    Uint64 replyUntil=0;
+    auto closeChat=[&](){
+        SDL_StopTextInput(w);
+        chatting=false;
+        chatInput.clear();
+    };
     float sheepTime=0,actualX=6.5f,actualZ=3.5f,actualYaw=-pi/2;
     float sheepTargetX=6.5f,sheepTargetZ=3.5f,sheepPause=0;
     float cowTargetX=cowX,cowTargetZ=cowZ,cowPause=0;
@@ -1216,16 +1283,20 @@ int main(int,char**){
     float logTime=0,playerGait=0,playerWalkPhase=0,playerWalkBlend=0;
     Uint64 last=SDL_GetTicksNS(),lastAnimalTick=last;
     while(running){
-        Uint64 now=SDL_GetTicksNS();float dt=std::min(.05f,float(now-last)*1e-9f);last=now;
+        Uint64 now=SDL_GetTicksNS();
+        clock.advance(double(now-last)*1e-9);
+        float dt=std::min(.05f,float(now-last)*1e-9f);last=now;
         float animalDt=std::min(.25f,float(now-lastAnimalTick)*1e-9f);lastAnimalTick=now;
         playerGait=0;
         sheepTime+=animalDt;
         shotEffect=std::max(0.f,shotEffect-animalDt);
         hitEffect=std::max(0.f,hitEffect-animalDt);
+        float previousReload=reloadTime;
         if(reloadTime>0){
             reloadTime=std::max(0.f,reloadTime-animalDt);
             if(reloadTime==0){int n=std::min(gameMagazine-rounds,reserve);rounds+=n;reserve-=n;}
         }
+        magazines.update(animalDt,previousReload,reloadTime,pos,yaw,pitch);
         swingTime=std::min(swingDuration,swingTime+animalDt);
         if(inventory.open||!inventory.swordEquipped()){
             swingTime=swingDuration;queuedAttack=false;nextAttack=0;comboIdle=0;
@@ -1255,6 +1326,34 @@ int main(int,char**){
         SDL_Event e;
         while(SDL_PollEvent(&e)){
             if(e.type==SDL_EVENT_QUIT)running=false;
+            const bool enter=e.type==SDL_EVENT_KEY_DOWN && !e.key.repeat &&
+                (e.key.scancode==SDL_SCANCODE_RETURN || e.key.scancode==SDL_SCANCODE_KP_ENTER);
+            if(chatting){
+                if(enter){
+                    auto reply=clock.submit(chatInput);
+                    if(!reply.empty()){
+                        chatReply=reply;
+                        replyUntil=SDL_GetTicks()+6500;
+                    }
+                    closeChat();
+                }else if(e.type==SDL_EVENT_TEXT_INPUT){
+                    // SDL commits complete UTF-8 sequences. Never truncate a character.
+                    if(chatInput.size()+std::strlen(e.text.text)<=48)chatInput+=e.text.text;
+                }else if(e.type==SDL_EVENT_KEY_DOWN){
+                    if(e.key.scancode==SDL_SCANCODE_ESCAPE)closeChat();
+                    else if(e.key.scancode==SDL_SCANCODE_BACKSPACE && !chatInput.empty()){
+                        size_t i=chatInput.size()-1;
+                        while(i && (chatInput[i]&0xc0)==0x80)--i;
+                        chatInput.resize(i);
+                    }
+                }
+                continue;
+            }
+            if(enter && !inventory.open && !settingsOpen){
+                chatting=SDL_StartTextInput(w);
+                if(!chatting)SDL_Log("Chat input: %s",SDL_GetError());
+                continue;
+            }
             if(e.type==SDL_EVENT_KEY_DOWN&&!e.key.repeat){
                 auto sc=e.key.scancode;
                 if(settingsOpen){if(sc==SDL_SCANCODE_ESCAPE)toggleSettings();continue;}
@@ -1262,36 +1361,33 @@ int main(int,char**){
                 if(sc>=SDL_SCANCODE_1&&sc<=SDL_SCANCODE_9){inventory.select(int(sc-SDL_SCANCODE_1));continue;}
                 if(inventory.open)continue;
                 if(sc==SDL_SCANCODE_ESCAPE){toggleSettings();continue;}
-                if(e.key.scancode==SDL_SCANCODE_R&&inventory.rifleEquipped()&&rounds<gameMagazine&&reserve>0&&reloadTime==0)reloadTime=1.2f;
+                if(e.key.scancode==SDL_SCANCODE_R&&inventory.rifleEquipped()&&rounds<gameMagazine&&reserve>0&&rifleCount&&reloadTime==0)reloadTime=MagazineEffects::duration;
                 if(e.key.scancode==SDL_SCANCODE_F1)wire=!wire;
-                if(e.key.scancode==SDL_SCANCODE_F)flashlightOn=!flashlightOn;
+                if(sc==SDL_SCANCODE_F && inventory.flashlightEquipped())flashlightOn=!flashlightOn;
                 if(e.key.scancode==SDL_SCANCODE_H){seatedOnSofa=false;seatTransition=false;float floor=terrainHeight(HX,HZ+8);pos={HX,floor+eye+.04f,HZ+8};yaw=0;pitch=0;vy=0;grounded=true;}
                 if(e.key.scancode==SDL_SCANCODE_F2){seatedOnSofa=false;seatTransition=false;fly=!fly;vy=0; if(!fly){float floor=terrainHeight(HX,HZ+8);pos={HX,floor+eye+.08f,HZ+8};yaw=0;pitch=0;grounded=true;}}
                 if(e.key.scancode==SDL_SCANCODE_F3){seatedOnSofa=false;seatTransition=false;fly=false;pos.x=0.f;pos.z=0.f;float floor=terrainHeight(pos.x,pos.z);pos.y=floor+eye+.12f;yaw=0.f;pitch=0.f;vy=0.f;grounded=true;SDL_Log("F3 recovery: player=(%.2f, %.2f, %.2f), terrain=%.2f, feet clearance=%.2f",pos.x,pos.y,pos.z,floor,pos.y-eye-floor);}
-                if(e.key.scancode==SDL_SCANCODE_E&&!seatTransition){
-                    if(seatedOnSofa){
-                        // Smoothly rise and return to the exact approach position.
+                if(sc==SDL_SCANCODE_E){
+                    const auto target=interaction();
+                    switch(target.action){
+                    case Action::Stand:
                         beginSeatTransition(preSitPosition,preSitYaw,preSitPitch);
                         seatedOnSofa=false;vy=0;grounded=true;
-                    }else if(lookingAtPicture())chooseAndLoadPicture();
-                    else if(!fly&&pos.y<3){
-                        const SitSpot* nearest=nullptr;
-                        float nearestDistance=1.45f;
-                        for(const auto& seat:sitSpots){
-                            const float d=std::hypot(pos.x-seat.x,pos.z-seat.z);
-                            if(d<nearestDistance){nearestDistance=d;nearest=&seat;}
-                        }
-                        if(nearest){
-                            preSitPosition=pos;preSitYaw=yaw;preSitPitch=pitch;
-                            V sitTarget{nearest->x,1.12f,nearest->z};
-                            beginSeatTransition(sitTarget,nearest->yaw,0.f);
-                            seatedOnSofa=true;vy=0;grounded=true;
-                            SDL_Log("Sitting on %s. Press E to stand.",nearest->label);
-                        }else if(std::hypot(pos.x-HX,pos.z-(HZ+4.8f))<3){
-                            // Swing the door away from the player's current side of the doorway.
-                            if(!doorOpen)doorOpenSign=(pos.z>(HZ+4.8f))?1.f:-1.f;
-                            doorOpen=!doorOpen;
-                        }
+                        break;
+                    case Action::Picture:
+                        chooseAndLoadPicture();
+                        break;
+                    case Action::Sit:
+                        preSitPosition=pos;preSitYaw=yaw;preSitPitch=pitch;
+                        beginSeatTransition({target.seat->x,1.12f,target.seat->z},target.seat->yaw,0.f);
+                        seatedOnSofa=true;vy=0;grounded=true;
+                        SDL_Log("Sitting on %s. Press E to stand.",target.seat->label);
+                        break;
+                    case Action::Door:
+                        if(!doorOpen)doorOpenSign=pos.z>HZ+4.8f?1.f:-1.f;
+                        doorOpen=!doorOpen;
+                        break;
+                    case Action::None:break;
                     }
                 }
                 if(e.key.scancode==SDL_SCANCODE_SPACE && grounded && !fly){vy=5.0f;grounded=false;}
@@ -1307,6 +1403,11 @@ int main(int,char**){
                         case 4:toggleSettings();break;
                     }
                 }
+                continue;
+            }
+            if(e.type==SDL_EVENT_MOUSE_BUTTON_DOWN && e.button.button==SDL_BUTTON_LEFT &&
+               locked && !inventory.open && inventory.flashlightEquipped()){
+                flashlightOn=!flashlightOn;
                 continue;
             }
             if(e.type==SDL_EVENT_MOUSE_BUTTON_DOWN&&e.button.button==SDL_BUTTON_LEFT&&locked&&!inventory.open&&inventory.rifleEquipped()&&rifleCount&&reloadTime==0&&shotEffect==0&&rounds>0){
@@ -1377,7 +1478,7 @@ int main(int,char**){
             pitch=seatPitchStart+(seatPitchTarget-seatPitchStart)*eased;
             if(t>=1.f){seatTransition=false;pos=seatMoveTarget;yaw=seatYawTarget;pitch=seatPitchTarget;}
         }
-        if(!settingsOpen&&!inventory.open&&!seatedOnSofa&&!seatTransition){
+        if(!chatting&&!settingsOpen&&!inventory.open&&!seatedOnSofa&&!seatTransition){
         const bool* k=SDL_GetKeyboardState(nullptr);
         float a=yaw*pi/180, f=float(k[SDL_SCANCODE_W])-float(k[SDL_SCANCODE_S]),s=float(k[SDL_SCANCODE_D])-float(k[SDL_SCANCODE_A]);
         float len=std::max(1.f,std::sqrt(f*f+s*s)),speed=(k[SDL_SCANCODE_LSHIFT]?10.f:5.f)*dt/len;
@@ -1434,79 +1535,19 @@ int main(int,char**){
         }
         int uiW=0,uiH=0;SDL_GetWindowSize(w,&uiW,&uiH);
         if(inventory.open){float mx=0,my=0;SDL_GetMouseState(&mx,&my);inventory.pointer(mx,my,uiW,uiH);}
-        auto uiMesh=settingsOpen?inventory.drawSettings(uiW,uiH,renderer.sunShadows,renderer.grassTexture,wire,(SDL_GetWindowFlags(w)&SDL_WINDOW_FULLSCREEN)!=0):inventory.draw(uiW,uiH,rounds,reserve,reloadTime>0,hitEffect>0);
-        // World-space sun: project the actual directional light into the camera.
-        // Unlike a HUD marker, it moves with the sun and leaves the view when the
-        // player turns away. The camera-space vertex path only performs projection.
-        if(!settingsOpen&&!inventory.open){
-            const float dayPhase=std::fmod(sheepTime/1200.f+0.375f,1.f);
-            const float solarAngle=2.f*pi*dayPhase-pi*.5f;
-            const float solarAzimuth=2.f*pi*(dayPhase-.25f);
-            const float horizontalSun=std::cos(solarAngle);
-            V sunDir{horizontalSun*std::cos(solarAzimuth),std::sin(solarAngle),
-                     -horizontalSun*std::sin(solarAzimuth)};
-            const float ya=yaw*pi/180.f,pa=pitch*pi/180.f;
-            V camRight{std::cos(ya),0,std::sin(ya)};
-            V camUp{-std::sin(ya)*std::sin(pa),std::cos(pa),std::cos(ya)*std::sin(pa)};
-            V camForward{std::sin(ya)*std::cos(pa),std::sin(pa),-std::cos(ya)*std::cos(pa)};
-            const float sunForward=sunDir.x*camForward.x+sunDir.y*camForward.y+sunDir.z*camForward.z;
-            if(sunForward>.025f && sunDir.y>-.08f){
-                const float sunRight=sunDir.x*camRight.x+sunDir.y*camRight.y+sunDir.z*camRight.z;
-                const float sunUp=sunDir.x*camUp.x+sunDir.y*camUp.y+sunDir.z*camUp.z;
-                constexpr int sunSegments=64;
-                constexpr float clipRadius=.026f;
-                const float aspect=uiH>0?float(uiW)/float(uiH):16.f/9.f;
-                const float projX=1.7320508f/aspect;
-                const float centerX=0.f;
-                const float centerY=0.f;
-                const float radiusX=clipRadius/projX;
-                const float radiusY=clipRadius/1.7320508f;
-                const float lowSun=1.f-std::clamp(sunDir.y/.42f,0.f,1.f);
-                V coreColor{1.f,.96f,.78f};
-                V glowColor{1.f,.72f+.12f*(1.f-lowSun),.34f};
-                V rimColor{.52f,.72f,.88f}; // blends softly into the daytime sky
-                // Build a camera-facing billboard in world space, far away from the player.
-                // It is rendered with depth testing, so nearby buildings and terrain hide it.
-                constexpr float sunDistance=120.f; // inside the camera far plane (150)
-                const V sunCenter{pos.x+sunDir.x*sunDistance,pos.y+sunDir.y*sunDistance,pos.z+sunDir.z*sunDistance};
-                const V billboardRight{camRight.x,camRight.y,camRight.z};
-                const V billboardUp{camUp.x,camUp.y,camUp.z};
-                const float worldRadius=60.f;
-                auto addVertex=[&](float x,float y,V color){
-                    V p{sunCenter.x+billboardRight.x*x*worldRadius+billboardUp.x*y*worldRadius,
-                        sunCenter.y+billboardRight.y*x*worldRadius+billboardUp.y*y*worldRadius,
-                        sunCenter.z+billboardRight.z*x*worldRadius+billboardUp.z*y*worldRadius};
-                    uiMesh.push_back({p,{0,0,1},color,0.f});
-                };
-                auto addBand=[&](float inner,float outer,V innerColor,V outerColor){
-                    for(int i=0;i<sunSegments;++i){
-                        float a0=2*pi*i/sunSegments,a1=2*pi*(i+1)/sunSegments;
-                        float c0=std::cos(a0),s0=std::sin(a0),c1=std::cos(a1),s1=std::sin(a1);
-                        float ix0=centerX+c0*radiusX*inner,iy0=centerY+s0*radiusY*inner;
-                        float ix1=centerX+c1*radiusX*inner,iy1=centerY+s1*radiusY*inner;
-                        float ox0=centerX+c0*radiusX*outer,oy0=centerY+s0*radiusY*outer;
-                        float ox1=centerX+c1*radiusX*outer,oy1=centerY+s1*radiusY*outer;
-                        addVertex(ix0,iy0,innerColor);addVertex(ox0,oy0,outerColor);addVertex(ox1,oy1,outerColor);
-                        addVertex(ix0,iy0,innerColor);addVertex(ox1,oy1,outerColor);addVertex(ix1,iy1,innerColor);
-                    }
-                };
-                // Broad atmospheric halo, warm corona, then a bright solar disc.
-                addBand(1.65f,4.2f,glowColor,rimColor);
-                addBand(.72f,1.65f,coreColor,glowColor);
-                for(int i=0;i<sunSegments;++i){
-                    float a0=2*pi*i/sunSegments,a1=2*pi*(i+1)/sunSegments;
-                    addVertex(centerX,centerY,coreColor);
-                    addVertex(centerX+std::cos(a0)*radiusX*.72f,centerY+std::sin(a0)*radiusY*.72f,coreColor);
-                    addVertex(centerX+std::cos(a1)*radiusX*.72f,centerY+std::sin(a1)*radiusY*.72f,coreColor);
-                }
-            }
+        const auto& uiMesh=settingsOpen?inventory.drawSettings(uiW,uiH,renderer.sunShadows,renderer.grassTexture,wire,(SDL_GetWindowFlags(w)&SDL_WINDOW_FULLSCREEN)!=0):inventory.draw(uiW,uiH,rounds,reserve,reloadTime>0,hitEffect>0,flashlightOn);
+        if(!settingsOpen && !inventory.open && (chatting || SDL_GetTicks()<replyUntil))
+            inventory.drawChat(chatting,chatInput,chatReply);
+        if(!settingsOpen && !inventory.open && !chatting){
+            if(const char* prompt=interaction().prompt)inventory.drawInteraction(prompt);
         }
         bool showRifle=!settingsOpen&&!inventory.open&&inventory.rifleEquipped()&&rifleCount>0;
         bool showSword=!settingsOpen&&!inventory.open&&inventory.swordEquipped()&&swordCount>0;
-        bool showFlashlight=flashlightOn&&!settingsOpen&&!inventory.open&&!seatedOnSofa;
+        bool showFlashlight=inventory.flashlightEquipped()&&!settingsOpen&&!inventory.open;
+        bool beamOn=inventory.flashlightEquipped()&&flashlightOn;
         bool grassTouching=!fly&&grounded&&std::abs(pos.y-eye-terrainHeight(pos.x,pos.z))<.23f;
         grassInteraction.update(pos,animalDt,grassTouching);
-        if(!renderer.render(pos,yaw,pitch,seatedOnSofa?0.f:playerGait,wire,terrainCount,staticCount,doorCount,doorOpen,sheepStart,sheepCount,playerShadowStart,seatedOnSofa?0u:playerShadowCount,legStart,legCount,actualX,actualZ,actualYaw,gait,uiMesh,swordStart,showSword?swordCount:0,swingTime/swingDuration,attackType,zombieX,zombieZ,zombieYaw,std::sin(zombiePhase)*zombieGait,cowX,cowZ,cowYaw,cowGait*std::sin(cowPhase),flashlightOn,flashlightStart,showFlashlight?flashlightCount:0,rifleStart,showRifle?rifleCount:0,flashStart,showRifle&&shotEffect>.12f?flashCount:0,shotEffect/.18f,reloadTime>0?std::sin(pi*reloadTime/1.2f):0.f,sheepTime,grassInteraction.contacts)){
+        if(!renderer.render(pos,yaw,pitch,seatedOnSofa?0.f:playerGait,wire,terrainCount,staticCount,doorCount,doorOpen,sheepStart,sheepCount,playerShadowStart,seatedOnSofa?0u:playerShadowCount,legStart,legCount,actualX,actualZ,actualYaw,gait,uiMesh,swordStart,showSword?swordCount:0,swingTime/swingDuration,attackType,zombieX,zombieZ,zombieYaw,std::sin(zombiePhase)*zombieGait,cowX,cowZ,cowYaw,cowGait*std::sin(cowPhase),beamOn,flashlightStart,showFlashlight?flashlightCount:0,rifleStart,showRifle?rifleCount:0,flashStart,showRifle&&shotEffect>.12f?flashCount:0,shotEffect/.18f,reloadTime>0?1.f-reloadTime/MagazineEffects::duration:0.f,magazines,sheepTime,clock.phase(),grassInteraction.contacts)){
             SDL_Log("SDL_GPU rendering failed: %s",SDL_GetError());running=false;
         }
     }

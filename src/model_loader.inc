@@ -4,7 +4,7 @@
 #include <string>
 #include <limits>
 
-bool loadGLB(const char* path,float x,float y,float z,float scale,bool collision=true,bool zombieParts=false){
+bool loadGLB(const char* path,float x,float y,float z,float scale,bool collision=true,bool zombieParts=false,bool separateMagazine=false){
     cgltf_options opt{};cgltf_data* data=nullptr;
     const unsigned char* packedBytes=nullptr;
     size_t packedSize=0;
@@ -34,7 +34,8 @@ bool loadGLB(const char* path,float x,float y,float z,float scale,bool collision
     }
     size_t start=sceneVertices.size();
     auto visit=[&](auto&& self,const cgltf_node* node)->void{
-        if(node->mesh){
+        bool skip=separateMagazine && node->name && std::strncmp(node->name,"magazine",8)==0;
+        if(node->mesh && !skip){
             float part=0;
             if(zombieParts){
                 std::string n=node->name?node->name:"";

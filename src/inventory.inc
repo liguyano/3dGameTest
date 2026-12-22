@@ -95,9 +95,9 @@ class Inventory {
         return textCache.emplace(std::move(key),std::move(result)).first->second;
     }
     const char* name(int id)const{
-        switch(id){case 1:return "WOOD";case 2:return "STONE";case 3:return "APPLE";case 4:return "SWORD";case 5:return "WOOL";case 6:return "BREAD";case 7:return "RIFLE";default:return "EMPTY";}
+        switch(id){case 1:return "WOOD";case 2:return "STONE";case 3:return "APPLE";case 4:return "SWORD";case 5:return "WOOL";case 6:return "BREAD";case 7:return "RIFLE";case 8:return "FLASHLIGHT";default:return "EMPTY";}
     }
-    int limit(int id)const{return (id==4||id==7)?1:64;}
+    int limit(int id)const{return (id==4||id==7||id==8)?1:64;}
     Rect slotRect(int i)const{
         if(i<9)return {246.f+52*i,474,48,48};
         return {246.f+52*((i-9)%9),154.f+52*((i-9)/9),48,48};
@@ -151,6 +151,7 @@ class Inventory {
         case '9':return "01110100011000101111000010000101110";
         case '/':return "00001000010001000100010001000010000";
         case '-':return "00000000000000011111000000000000000";
+        case '|':return "00100001000010000100001000010000100";
         case ':':return "00000001000010000000001000010000000";
         default:return "00000000000000000000000000000000000";
         }
@@ -171,7 +172,7 @@ class Inventory {
         }
         // Built-in pixel font is only the fallback if TTF is unavailable or
         // this frame's UI geometry would exceed the renderer's vertex budget.
-        for(;*s;++s,x+=6*p){const char* g=glyph(*s);for(int j=0;j<7;++j)for(int i=0;i<5;++i)if(g[j*5+i]=='1')rect(x+i*p,y+j*p,p,p,color);}
+        for(;*s;++s,x+=6*p){const char* g=glyph(*s>='a'&&*s<='z'?*s-32:*s);for(int j=0;j<7;++j)for(int i=0;i<5;++i)if(g[j*5+i]=='1')rect(x+i*p,y+j*p,p,p,color);}
     }
     void icon(int id,float x,float y){
         const V brown{.45f,.25f,.12f},tan{.76f,.50f,.24f},gray{.55f,.58f,.59f},light{.82f,.84f,.81f};
@@ -181,6 +182,14 @@ class Inventory {
         case 3:rect(x+8,y+10,21,21,{.76f,.12f,.10f});rect(x+4,y+14,29,12,{.86f,.20f,.15f});rect(x+17,y+4,3,7,brown);rect(x+20,y+4,9,4,{.28f,.60f,.23f});break;
         case 4:for(int i=0;i<6;++i)rect(x+8+i*4,y+23-i*4,7,7,light);rect(x+4,y+21,14,4,tan);rect(x+9,y+26,4,9,brown);break;
         case 5:rect(x+5,y+10,26,19,light);rect(x+10,y+5,16,7,{.96f,.94f,.87f});rect(x+9,y+13,8,8,{.95f,.94f,.90f});break;
+        case 8:
+            rect(x+2,y+13,24,11,{.14f,.17f,.20f});
+            rect(x+3,y+14,20,2,gray);
+            for(int k=0;k<4;++k)rect(x+5+3*k,y+17,1,6,gray);
+            rect(x+15,y+11,6,3,{1,.62f,.16f});
+            rect(x+22,y+10,5,17,gray);rect(x+26,y+8,9,21,{.17f,.22f,.26f});
+            rect(x+27,y+9,2,19,{1,.62f,.16f});rect(x+34,y+10,3,17,{1,.96f,.7f});
+            break;
         case 7:rect(x+1,y+12,29,6,gray);rect(x+4,y+16,10,5,{.27f,.29f,.31f});rect(x+14,y+18,5,11,gray);rect(x+28,y+13,8,3,light);rect(x+14,y+8,9,4,gray);break;
         case 6:rect(x+4,y+11,28,17,tan);rect(x+8,y+7,20,7,{.89f,.65f,.32f});for(int i=0;i<3;++i)rect(x+9+7*i,y+12,3,8,{.96f,.79f,.46f});break;
         }
@@ -197,6 +206,30 @@ class Inventory {
     }
     int hit()const{for(int i=0;i<slots;++i)if((open||i<9)&&slotRect(i).contains(mouseX,mouseY))return i;return -1;}
 public:
+    void drawInteraction(const char* label){
+        const V gold{1,.81f,.49f},ink{.075f,.065f,.055f};
+        constexpr float size=1.8f;
+        float width=48.f+6*size*std::strlen(label);
+        float x=480-width*.5f;
+        rect(x,308,width,34,ink,.84f);
+        rect(x+6,313,24,24,gold);
+        text(x+13,318,"E",2.f,ink);
+        text(x+39,319,label,size,{1,.96f,.86f});
+    }
+    void drawChat(bool active,const std::string& input,const std::string& reply){
+        const V ink{.055f,.064f,.082f},gold{1,.80f,.46f},paper{1,.97f,.91f};
+        if(active){
+            rect(18,403,602,34,ink,.90f);
+            rect(18,403,3,34,gold);
+            text(31,413,"CHAT",1.85f,gold);
+            text(94,413,(input+(SDL_GetTicks()%1000<550?"|":"")).c_str(),1.75f,paper);
+        }
+        if(active || !reply.empty()){
+            float y=active?372.f:405.f;
+            rect(18,y,602,28,ink,.78f);
+            text(31,y+8,reply.empty()?"/time   /time night   /time 18:30":reply.c_str(),1.65f,gold);
+        }
+    }
     int settingsClick(float x,float y,int w,int h){
         layout(w,h);x=(x-ox)/scale;y=(y-oy)/scale;
         for(int i=0;i<5;++i)if(Rect{280.f,150.f+i*57.f,400.f,46.f}.contains(x,y))return i;
@@ -231,8 +264,9 @@ public:
     ~Inventory(){shutdownText();}
     Inventory(const Inventory&)=delete;
     Inventory& operator=(const Inventory&)=delete;
-    Inventory(){items[0]={4,1};items[1]={1,24};items[2]={2,16};items[3]={3,5};items[4]={6,3};items[5]={7,1};items[9]={5,12};items[10]={1,32};}
+    Inventory(){items[0]={4,1};items[1]={1,24};items[2]={2,16};items[3]={3,5};items[4]={6,3};items[5]={7,1};items[6]={8,1};items[9]={5,12};items[10]={1,32};}
     bool swordEquipped() const {return items[selected].id==4 && items[selected].count>0;}
+    bool flashlightEquipped() const {return items[selected].id==8 && items[selected].count>0;}
     bool rifleEquipped() const {return items[selected].id==7 && items[selected].count>0;}
     void select(int i){selected=(i+9)%9;}
     void scroll(int delta){select(selected-delta);}
@@ -255,7 +289,7 @@ public:
         }else if(held.id&&s.id==held.id){int n=std::min(held.count,limit(s.id)-s.count);s.count+=n;held.count-=n;if(!held.count)held={};}
         else std::swap(s,held);
     }
-    const std::vector<Vertex>& draw(int w,int h,int rounds=0,int reserve=0,bool reloading=false,bool hit=false){
+    const std::vector<Vertex>& draw(int w,int h,int rounds=0,int reserve=0,bool reloading=false,bool hit=false,bool flashlightOn=false){
         layout(w,h);mesh.clear();
         V gold{.73f,.56f,.31f},rim{.36f,.27f,.19f},dark{.16f,.13f,.10f},paper{.91f,.82f,.65f};
         if(open){
@@ -270,6 +304,10 @@ public:
             rect(473,269,14,2,paper);rect(479,263,2,14,paper);
             text(246,453,name(items[selected].id),1.5f,paper);
             text(624,453,"B INVENTORY",1.5f,paper);
+            if(flashlightEquipped()){
+                text(744,480,flashlightOn?"LIGHT ON":"LIGHT OFF",1.5f,paper);
+                text(744,502,"F / CLICK",1.5f,paper);
+            }
             if(rifleEquipped()){
                 char ammo[64];std::snprintf(ammo,sizeof(ammo),"AMMO %d / %d",rounds,reserve);
                 text(744,480,ammo,1.5f,paper);
