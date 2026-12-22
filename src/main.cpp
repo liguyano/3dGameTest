@@ -1379,9 +1379,13 @@ int main(int,char**){
             else {pos.y=next+eye;grounded=false;}
         }
         float walked=std::hypot(pos.x-beforeMove.x,pos.z-beforeMove.z);
-        float targetBlend=(!fly&&grounded)?std::clamp(walked/std::max(5.f*dt,.0001f),0.f,1.f):0.f;
-        playerWalkBlend+=std::clamp(targetBlend-playerWalkBlend,-8.f*dt,8.f*dt);
-        if(targetBlend>0.f)playerWalkPhase=std::fmod(playerWalkPhase+walked*2*pi/1.8f,2*pi);
+        // Drive the shadow gait from actual horizontal displacement. Do not
+        // require grounded=true: tiny terrain/contact transitions can briefly
+        // clear that flag even while the player is visibly walking.
+        float walkSpeed=walked/std::max(dt,.0001f);
+        float targetBlend=(!fly&&walked>.0005f)?std::clamp(walkSpeed/2.8f,0.f,1.f):0.f;
+        playerWalkBlend+=std::clamp(targetBlend-playerWalkBlend,-10.f*dt,10.f*dt);
+        if(walked>.0005f)playerWalkPhase=std::fmod(playerWalkPhase+walked*2*pi/1.35f,2*pi);
         playerGait=std::sin(playerWalkPhase)*playerWalkBlend;
         }else{playerWalkBlend=0.f;}
         if(zombieLoaded){
