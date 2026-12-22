@@ -1439,10 +1439,12 @@ int main(int,char**){
         // Unlike a HUD marker, it moves with the sun and leaves the view when the
         // player turns away. The camera-space vertex path only performs projection.
         if(!settingsOpen&&!inventory.open){
-            const float sunAngle=sheepTime*.012f;
-            V sunDir{-.48f+.10f*std::sin(sunAngle),.82f,.42f+.08f*std::cos(sunAngle)};
-            float sunLen=std::sqrt(sunDir.x*sunDir.x+sunDir.y*sunDir.y+sunDir.z*sunDir.z);
-            sunDir={sunDir.x/sunLen,sunDir.y/sunLen,sunDir.z/sunLen};
+            const float dayPhase=std::fmod(sheepTime/1200.f+0.375f,1.f);
+            const float solarAngle=2.f*pi*dayPhase-pi*.5f;
+            const float solarAzimuth=2.f*pi*(dayPhase-.25f);
+            const float horizontalSun=std::cos(solarAngle);
+            V sunDir{horizontalSun*std::cos(solarAzimuth),std::sin(solarAngle),
+                     horizontalSun*std::sin(solarAzimuth)};
             const float ya=yaw*pi/180.f,pa=pitch*pi/180.f;
             V camRight{std::cos(ya),0,std::sin(ya)};
             V camUp{-std::sin(ya)*std::sin(pa),std::cos(pa),std::cos(ya)*std::sin(pa)};
@@ -1451,24 +1453,41 @@ int main(int,char**){
             if(sunForward>.025f && sunDir.y>-.08f){
                 const float sunRight=sunDir.x*camRight.x+sunDir.y*camRight.y+sunDir.z*camRight.z;
                 const float sunUp=sunDir.x*camUp.x+sunDir.y*camUp.y+sunDir.z*camUp.z;
-                constexpr int sunSegments=48;
-                constexpr float clipRadius=.035f;
+                constexpr int sunSegments=64;
+                constexpr float clipRadius=.026f;
                 const float aspect=uiH>0?float(uiW)/float(uiH):16.f/9.f;
                 const float projX=1.7320508f/aspect;
-                const float depth=1.f;
-                const float centerX=sunRight/sunForward*depth;
-                const float centerY=sunUp/sunForward*depth;
+                const float centerX=sunRight/sunForward;
+                const float centerY=sunUp/sunForward;
                 const float radiusX=clipRadius/projX;
                 const float radiusY=clipRadius/1.7320508f;
-                auto addSunTriangle=[&](float ax,float ay,float bx,float by,float cx,float cy){
-                    auto vertex=[](float x,float y){return Vertex{{x-.43f,y+.39f,.28f},{0,0,1},{1.f,.76f,.38f},-7.f};};
-                    uiMesh.push_back(vertex(ax,ay));uiMesh.push_back(vertex(bx,by));uiMesh.push_back(vertex(cx,cy));
+                const float lowSun=1.f-std::clamp(sunDir.y/.42f,0.f,1.f);
+                V coreColor{1.f,.96f,.78f};
+                V glowColor{1.f,.72f+.12f*(1.f-lowSun),.34f};
+                V rimColor{.52f,.72f,.88f}; // blends softly into the daytime sky
+                auto addVertex=[&](float x,float y,V color){
+                    uiMesh.push_back({{x-.43f,y+.39f,.28f},{0,0,1},color,-7.f});
                 };
+                auto addBand=[&](float inner,float outer,V innerColor,V outerColor){
+                    for(int i=0;i<sunSegments;++i){
+                        float a0=2*pi*i/sunSegments,a1=2*pi*(i+1)/sunSegments;
+                        float c0=std::cos(a0),s0=std::sin(a0),c1=std::cos(a1),s1=std::sin(a1);
+                        float ix0=centerX+c0*radiusX*inner,iy0=centerY+s0*radiusY*inner;
+                        float ix1=centerX+c1*radiusX*inner,iy1=centerY+s1*radiusY*inner;
+                        float ox0=centerX+c0*radiusX*outer,oy0=centerY+s0*radiusY*outer;
+                        float ox1=centerX+c1*radiusX*outer,oy1=centerY+s1*radiusY*outer;
+                        addVertex(ix0,iy0,innerColor);addVertex(ox0,oy0,outerColor);addVertex(ox1,oy1,outerColor);
+                        addVertex(ix0,iy0,innerColor);addVertex(ox1,oy1,outerColor);addVertex(ix1,iy1,innerColor);
+                    }
+                };
+                // Broad atmospheric halo, warm corona, then a bright solar disc.
+                addBand(1.65f,4.2f,glowColor,rimColor);
+                addBand(.72f,1.65f,coreColor,glowColor);
                 for(int i=0;i<sunSegments;++i){
                     float a0=2*pi*i/sunSegments,a1=2*pi*(i+1)/sunSegments;
-                    addSunTriangle(centerX,centerY,
-                        centerX+std::cos(a0)*radiusX,centerY+std::sin(a0)*radiusY,
-                        centerX+std::cos(a1)*radiusX,centerY+std::sin(a1)*radiusY);
+                    addVertex(centerX,centerY,coreColor);
+                    addVertex(centerX+std::cos(a0)*radiusX*.72f,centerY+std::sin(a0)*radiusY*.72f,coreColor);
+                    addVertex(centerX+std::cos(a1)*radiusX*.72f,centerY+std::sin(a1)*radiusY*.72f,coreColor);
                 }
             }
         }
