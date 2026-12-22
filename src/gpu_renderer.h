@@ -246,7 +246,7 @@ float sampleSunShadow(float4 shadowPos,float3 normalWS,float3 light) {
     float3 q=shadowPos.xyz;
     if(q.x < -1 || q.x > 1 || q.y < -1 || q.y > 1 || q.z < 0 || q.z > 1) return 1;
     float2 uv=float2(q.x*.5+.5,.5-q.y*.5);
-    float bias=0.0015+0.0025*(1-saturate(dot(normalWS,light)));
+    float bias=0.00035+0.00065*(1-saturate(dot(normalWS,light)));
     float sum=0.0;
     [unroll] for(int y=-1;y<=1;y++) {
         [unroll] for(int x=-1;x<=1;x++) {
