@@ -981,6 +981,8 @@ public:
             SDL_DrawGPUPrimitives(pass,Uint32(ui.size())-sunUiStart,1,sunUiStart,0);
         }
         // Draw glass after opaque geometry, farthest first, keeping opaque depth testing.
+        binding.buffer=vertices;
+        SDL_BindGPUVertexBuffers(pass,0,&binding,1);
         SDL_BindGPUGraphicsPipeline(pass,glassPipeline);
         auto panes=glassRanges;
         auto distance=[&](const GlassRange& p){V d=sub(p.center,pos);return d.x*d.x+d.y*d.y+d.z*d.z;};
