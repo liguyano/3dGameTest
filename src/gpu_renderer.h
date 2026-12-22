@@ -246,22 +246,16 @@ float sampleSunShadow(float4 shadowPos,float3 normalWS,float3 light) {
     float3 q=shadowPos.xyz;
     if(q.x < -1 || q.x > 1 || q.y < -1 || q.y > 1 || q.z < 0 || q.z > 1) return 1;
     float2 uv=float2(q.x*.5+.5,.5-q.y*.5);
-    // Slope-aware receiver bias: reduce detached-looking shadows on grazing
-    // surfaces while retaining enough offset to avoid acne on flat surfaces.
-    float ndotl=saturate(dot(normalWS,light));
-    float bias=max(0.00045,shadowParams.z*(0.35+1.65*(1-ndotl)));
-    float sum=0;
-    // Wider, weighted PCF softens single-texel depth transitions and reduces
-    // temporal flicker as the directional light moves across texel boundaries.
-    [unroll] for(int y=-2;y<=2;y++) {
-        [unroll] for(int x=-2;x<=2;x++) {
-            float weight=(abs(x)==2?0.5:1.0)*(abs(y)==2?0.5:1.0);
-            float2 offset=float2((float)x,(float)y)*shadowParams.w;
+    float bias=0.0015+0.0025*(1-saturate(dot(normalWS,light)));
+    float sum=0.0;
+    [unroll] for(int y=-1;y<=1;y++) {
+        [unroll] for(int x=-1;x<=1;x++) {
+            float2 offset=float2((float)x,(float)y)*(1.0/2048.0);
             float stored=shadowMap.SampleLevel(shadowSampler,uv+offset,0);
-            sum += ((q.z-bias <= stored) ? 1.0 : 0.0)*weight;
+            sum += (q.z-bias <= stored) ? 1.0 : 0.0;
         }
     }
-    return sum/16.0;
+    return sum/9.0;
 }
 // Segment-box occlusion with a small inset to avoid self-shadowing.
 float lampOcclusion(float3 p,float3 l,int k){
