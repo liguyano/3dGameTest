@@ -1435,25 +1435,41 @@ int main(int,char**){
         int uiW=0,uiH=0;SDL_GetWindowSize(w,&uiW,&uiH);
         if(inventory.open){float mx=0,my=0;SDL_GetMouseState(&mx,&my);inventory.pointer(mx,my,uiW,uiH);}
         auto uiMesh=settingsOpen?inventory.drawSettings(uiW,uiH,renderer.sunShadows,renderer.grassTexture,wire,(SDL_GetWindowFlags(w)&SDL_WINDOW_FULLSCREEN)!=0):inventory.draw(uiW,uiH,rounds,reserve,reloadTime>0,hitEffect>0);
-        // First sky pass: a warm, screen-space sun disc in the upper sky.
-        // The dedicated sky dome/gradient can be layered in after its depth path is validated.
+        // World-space sun: project the actual directional light into the camera.
+        // Unlike a HUD marker, it moves with the sun and leaves the view when the
+        // player turns away. The camera-space vertex path only performs projection.
         if(!settingsOpen&&!inventory.open){
-            constexpr int sunSegments=40;
-            // Use the renderer's view-model clip-space path (part < -6.5).
-            // Ordinary world-space vertices at z=0 are behind the camera and invisible.
-            constexpr float sunCx=.43f,sunCy=.52f,sunRadius=.055f;
-            constexpr float sunZ=.28f;
-            auto addSunTriangle=[&](float ax,float ay,float bx,float by,float cx,float cy,V color){
-                uiMesh.push_back({{ax,ay,sunZ},{0,0,1},color,-7.f});
-                uiMesh.push_back({{bx,by,sunZ},{0,0,1},color,-7.f});
-                uiMesh.push_back({{cx,cy,sunZ},{0,0,1},color,-7.f});
-            };
-            for(int i=0;i<sunSegments;++i){
-                float a0=2*pi*i/sunSegments,a1=2*pi*(i+1)/sunSegments;
-                addSunTriangle(sunCx,sunCy,
-                    sunCx+std::cos(a0)*sunRadius,sunCy+std::sin(a0)*sunRadius,
-                    sunCx+std::cos(a1)*sunRadius,sunCy+std::sin(a1)*sunRadius,
-                    {.99f,.73f,.34f});
+            const float sunAngle=waterTime*.012f;
+            V sunDir{-.48f+.10f*std::sin(sunAngle),.82f,.42f+.08f*std::cos(sunAngle)};
+            float sunLen=std::sqrt(sunDir.x*sunDir.x+sunDir.y*sunDir.y+sunDir.z*sunDir.z);
+            sunDir={sunDir.x/sunLen,sunDir.y/sunLen,sunDir.z/sunLen};
+            const float ya=yaw*pi/180.f,pa=pitch*pi/180.f;
+            V camRight{std::cos(ya),0,std::sin(ya)};
+            V camUp{-std::sin(ya)*std::sin(pa),std::cos(pa),std::cos(ya)*std::sin(pa)};
+            V camForward{std::sin(ya)*std::cos(pa),std::sin(pa),-std::cos(ya)*std::cos(pa)};
+            const float sunForward=sunDir.x*camForward.x+sunDir.y*camForward.y+sunDir.z*camForward.z;
+            if(sunForward>.025f && sunDir.y>-.08f){
+                const float sunRight=sunDir.x*camRight.x+sunDir.y*camRight.y+sunDir.z*camRight.z;
+                const float sunUp=sunDir.x*camUp.x+sunDir.y*camUp.y+sunDir.z*camUp.z;
+                constexpr int sunSegments=48;
+                constexpr float clipRadius=.035f;
+                const float aspect=uiH>0?float(uiW)/float(uiH):16.f/9.f;
+                const float projX=1.7320508f/aspect;
+                const float depth=1.f;
+                const float centerX=sunRight/sunForward*depth;
+                const float centerY=sunUp/sunForward*depth;
+                const float radiusX=clipRadius/projX;
+                const float radiusY=clipRadius/1.7320508f;
+                auto addSunTriangle=[&](float ax,float ay,float bx,float by,float cx,float cy){
+                    auto vertex=[](float x,float y){return Vertex{{x-.43f,y+.39f,.28f},{0,0,1},{1.f,.76f,.38f},-7.f};};
+                    uiMesh.push_back(vertex(ax,ay));uiMesh.push_back(vertex(bx,by));uiMesh.push_back(vertex(cx,cy));
+                };
+                for(int i=0;i<sunSegments;++i){
+                    float a0=2*pi*i/sunSegments,a1=2*pi*(i+1)/sunSegments;
+                    addSunTriangle(centerX,centerY,
+                        centerX+std::cos(a0)*radiusX,centerY+std::sin(a0)*radiusY,
+                        centerX+std::cos(a1)*radiusX,centerY+std::sin(a1)*radiusY);
+                }
             }
         }
         bool showRifle=!settingsOpen&&!inventory.open&&inventory.rifleEquipped()&&rifleCount>0;
