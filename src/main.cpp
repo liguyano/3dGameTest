@@ -803,7 +803,8 @@ void cowCoat(V center,V size,unsigned seed){
     }
 }
 void makeCow(float x,float z){
-    meshPush();meshTranslate(x,0,z);
+    const size_t cowMeshStart=sceneVertices.size();
+    meshPush();
     const V white{.96f,.94f,.89f}, black{.075f,.072f,.065f}, pink{.79f,.48f,.45f};
     for(float lx:{-.48f,.48f})for(float lz:{-.85f,.78f}){
         sheepPart({lx,.83f,lz},{.21f,.75f,.23f},white,11);
@@ -826,7 +827,7 @@ void makeCow(float x,float z){
     sheepPart({0,1.22f,-1.32f},{.085f,.55f,.10f},black,52);
     sheepPart({0,.72f,-1.36f},{.15f,.18f,.15f},black,53);
     meshPop();
-    house.push_back({x-.78f,0,z-1.45f,1.56f,2.45f,3.55f,0,0,0,true});
+    for(size_t i=cowMeshStart;i<sceneVertices.size();++i)sceneVertices[i].part=15.f;
 }
 
 
@@ -1020,7 +1021,10 @@ int main(int,char**){
     drawTrees();
     drawShrine();
     drawCreekScenery();
-    makeCow(-3.5f,-5.5f);
+    float cowX=-3.5f,cowZ=-5.5f,cowYaw=0,cowPhase=0,cowGait=0;
+    makeCow(cowX,cowZ);
+    size_t cowCollider=house.size();
+    house.push_back({cowX-.78f,0,cowZ-1.45f,1.56f,2.45f,2.90f,0,0,0,true});
     // Resolve assets relative to the executable, then the current directory.
     std::string modelPath=std::string(SDL_GetBasePath()?SDL_GetBasePath():"")+"assets/models/medieval_cart.glb";
     if(!loadGLB(modelPath.c_str(),0,0,5.0f,1.0f))
@@ -1179,7 +1183,16 @@ int main(int,char**){
         }
         if(restoreMouse){SDL_SetWindowRelativeMouseMode(w,true);locked=true;}
     };
-    float sheepTime=0,actualX=6.5f,actualYaw=-pi/2;
+    float sheepTime=0,actualX=6.5f,actualZ=3.5f,actualYaw=-pi/2;
+    float sheepTargetX=6.5f,sheepTargetZ=3.5f,sheepPause=0;
+    float cowTargetX=cowX,cowTargetZ=cowZ,cowPause=0;
+    float zombieTargetX=2.8f,zombieTargetZ=5.8f,zombiePause=0;
+    Uint32 animalRng=0x51A7BEEFu;
+    auto animalRandom=[&](){animalRng^=animalRng<<13;animalRng^=animalRng>>17;animalRng^=animalRng<<5;return float(animalRng&0xffffffu)/16777216.f;};
+    auto chooseTarget=[&](float cx,float cz,float radius,float& tx,float& tz){
+        for(int attempt=0;attempt<18;++attempt){float a=animalRandom()*2*pi,r=radius*(.25f+.75f*std::sqrt(animalRandom()));float x=cx+std::cos(a)*r,z=cz+std::sin(a)*r;if(std::abs(x)>groundHalfExtent-4||std::abs(z)>groundHalfExtent-4)continue;if(std::abs(x-creekCenter(z))<creekBankWidth(z)+1.5f)continue;if(std::hypot(x-HX,z-HZ)<8.f)continue;tx=x;tz=z;return;}
+        tx=cx;tz=cz;
+    };
     float logTime=0,playerGait=0,playerWalkPhase=0,playerWalkBlend=0;
     Uint64 last=SDL_GetTicksNS(),lastAnimalTick=last;
     while(running){
@@ -1200,20 +1213,23 @@ int main(int,char**){
             if(queuedAttack)startAttack();
             else {comboIdle+=animalDt;if(comboIdle>1.2f)nextAttack=0;}
         }
-        // Walk sideways across the visible meadow; pause and turn at either end.
-        float cycle=std::fmod(sheepTime,10.f);
-        float travel=cycle<4?cycle:cycle<5?4:cycle<9?9-cycle:0;
-        float targetX=6.5f-travel;
-        float targetYaw=cycle<5?-pi/2:pi/2;
-        bool walking=cycle<4||(cycle>=5&&cycle<9);
-        float nextX=actualX+std::clamp(targetX-actualX,-animalDt,animalDt);
-        Block candidate=house[sheepCollider];
-        candidate.x=nextX-1.1f;candidate.w=2.2f;candidate.z=3.5f-.65f;candidate.d=1.3f;
-        float gait=0;
-        if(!overlap(candidate,pos.x,pos.z)||pos.y-eye>1.6f){
-            if(walking && std::abs(nextX-actualX)>0.00001f)gait=std::sin(sheepTime*10.f)*.55f;
-            actualX=nextX;actualYaw=targetYaw;house[sheepCollider]=candidate;
-        }
+        // Sheep wanders a broad meadow region and pauses to graze between destinations.
+        sheepPause=std::max(0.f,sheepPause-animalDt);
+        float sheepDx=sheepTargetX-actualX,sheepDz=sheepTargetZ-actualZ,sheepDistance=std::hypot(sheepDx,sheepDz);
+        if(sheepDistance<.45f&&sheepPause<=0.f){sheepPause=1.2f+animalRandom()*3.2f;chooseTarget(6.5f,3.5f,17.f,sheepTargetX,sheepTargetZ);}
+        bool sheepWalking=sheepPause<=0.f&&sheepDistance>=.45f;
+        if(sheepWalking){float step=std::min(sheepDistance,1.05f*animalDt),nx=actualX+sheepDx/sheepDistance*step,nz=actualZ+sheepDz/sheepDistance*step;Block candidate=house[sheepCollider];candidate.x=nx-1.1f;candidate.z=nz-.65f;bool blockedAnimal=false;for(size_t bi=0;bi<house.size();++bi){if(bi==sheepCollider||bi==cowCollider||bi==zombieCollider)continue;const auto& b=house[bi];if(b.solid&&b.y<1.5f&&candidate.x<b.x+b.w&&candidate.x+candidate.w>b.x&&candidate.z<b.z+b.d&&candidate.z+candidate.d>b.z){blockedAnimal=true;break;}}if(!blockedAnimal&&std::abs(nx)<groundHalfExtent-2&&std::abs(nz)<groundHalfExtent-2){actualX=nx;actualZ=nz;house[sheepCollider]=candidate;}else{chooseTarget(6.5f,3.5f,17.f,sheepTargetX,sheepTargetZ);sheepPause=.5f;}}
+        if(sheepWalking&&sheepDistance>.001f)actualYaw=std::atan2(sheepDx,-sheepDz);
+        float gait=sheepWalking?std::sin(sheepTime*8.f)*.55f:0.f;
+        // Cow explores its own larger meadow patch with independent random turns.
+        cowPause=std::max(0.f,cowPause-animalDt);
+        float cdx=cowTargetX-cowX,cdz=cowTargetZ-cowZ,cdist=std::hypot(cdx,cdz);
+        if(cdist<.65f&&cowPause<=0.f){cowPause=2.f+animalRandom()*4.f;chooseTarget(-3.5f,-5.5f,21.f,cowTargetX,cowTargetZ);}
+        bool cowWalking=cowPause<=0.f&&cdist>=.65f;
+        if(cowWalking){float step=std::min(cdist,.72f*animalDt),nx=cowX+cdx/cdist*step,nz=cowZ+cdz/cdist*step;Block candidate=house[cowCollider];candidate.x=nx-.78f;candidate.z=nz-1.45f;bool blockedAnimal=false;for(size_t bi=0;bi<house.size();++bi){if(bi==cowCollider||bi==sheepCollider||bi==zombieCollider)continue;const auto& b=house[bi];if(b.solid&&b.y<2.1f&&candidate.x<b.x+b.w&&candidate.x+candidate.w>b.x&&candidate.z<b.z+b.d&&candidate.z+candidate.d>b.z){blockedAnimal=true;break;}}if(!blockedAnimal&&std::abs(nx)<groundHalfExtent-3&&std::abs(nz)<groundHalfExtent-3){cowX=nx;cowZ=nz;house[cowCollider].x=nx-.78f;house[cowCollider].z=nz-1.45f;}else{chooseTarget(-3.5f,-5.5f,21.f,cowTargetX,cowTargetZ);cowPause=1.f;}}
+        if(cowWalking&&cdist>.001f)cowYaw=std::atan2(cdx,-cdz);
+        cowGait+=((cowWalking?1.f:0.f)-cowGait)*std::min(1.f,animalDt*5.f);
+        cowPhase+=cowWalking?animalDt*5.f:0.f;
         logTime+=animalDt;
         if(logTime>=2){logTime=0;SDL_Log("Sheep animation: x=%.2f, gait=%.2f",actualX,gait);}
         SDL_Event e;
@@ -1369,28 +1385,14 @@ int main(int,char**){
         playerGait=std::sin(playerWalkPhase)*playerWalkBlend;
         }else{playerWalkBlend=0.f;}
         if(zombieLoaded){
-            // Passive patrol: walk between two points, never follow the player.
-            static float patrolTarget=5.8f;
-            static bool patrolInitialized=false;
-            if(!patrolInitialized){patrolTarget=9.0f;patrolInitialized=true;}
-            float moved=0;
-            float dz=patrolTarget-zombieZ;
-            if(std::abs(dz)<.06f){patrolTarget=patrolTarget>7.f?5.8f:9.f;dz=patrolTarget-zombieZ;}
-            float target=dz>=0?0.f:pi;
-            float diff=std::remainder(target-zombieYaw,2*pi);
-            zombieYaw+=std::clamp(diff,-5*dt,5*dt);
-            auto freeAt=[&](float x,float z){
-                auto hit=[&](const Block& b){return b.solid&&b.y<1.9f&&b.y+b.h>.23f&&x+.35f>b.x&&x-.35f<b.x+b.w&&z+.35f>b.z&&z-.35f<b.z+b.d;};
-                for(size_t i=0;i<house.size();++i)if(i!=zombieCollider&&hit(house[i]))return false;
-                return !hit(doorBlock())&&(std::abs(pos.y-eye)>1.9f||std::hypot(x-pos.x,z-pos.z)>1.0f);
-            };
-            if(std::abs(diff)<.25f){
-                float nz=zombieZ+std::clamp(dz,-.85f*dt,.85f*dt);
-                if(freeAt(zombieX,nz)){moved=std::abs(nz-zombieZ);zombieZ=nz;}
-            }
-            zombiePhase+=moved>0?dt*6.f:0;
-            float targetGait=moved>0?1.f:0.f;
-            zombieGait+=std::clamp(targetGait-zombieGait,-6*dt,6*dt);
+            // Passive zombie patrol with a larger roaming radius and random destinations.
+            zombiePause=std::max(0.f,zombiePause-animalDt);
+            float zdx=zombieTargetX-zombieX,zdz=zombieTargetZ-zombieZ,zdistance=std::hypot(zdx,zdz);
+            if(zdistance<.55f&&zombiePause<=0.f){zombiePause=1.f+animalRandom()*2.8f;chooseTarget(2.8f,5.8f,18.f,zombieTargetX,zombieTargetZ);}
+            float moved=0;bool zombieWalking=zombiePause<=0.f&&zdistance>=.55f;
+            if(zombieWalking){float targetYaw=std::atan2(zdx,-zdz),diff=std::remainder(targetYaw-zombieYaw,2*pi);zombieYaw+=std::clamp(diff,-4.2f*animalDt,4.2f*animalDt);if(std::abs(diff)<.65f){float step=std::min(zdistance,.82f*animalDt),nx=zombieX+zdx/zdistance*step,nz=zombieZ+zdz/zdistance*step;auto freeAt=[&](float x,float z){auto hit=[&](const Block& b){return b.solid&&b.y<1.9f&&b.y+b.h>.23f&&x+.35f>b.x&&x-.35f<b.x+b.w&&z+.35f>b.z&&z-.35f<b.z+b.d;};for(size_t i=0;i<house.size();++i)if(i!=zombieCollider&&i!=sheepCollider&&i!=cowCollider&&hit(house[i]))return false;return !hit(doorBlock())&&(std::abs(pos.y-eye)>1.9f||std::hypot(x-pos.x,z-pos.z)>1.0f);};if(freeAt(nx,nz)&&std::abs(nx)<groundHalfExtent-2&&std::abs(nz)<groundHalfExtent-2){moved=std::hypot(nx-zombieX,nz-zombieZ);zombieX=nx;zombieZ=nz;}else{chooseTarget(2.8f,5.8f,18.f,zombieTargetX,zombieTargetZ);zombiePause=.7f;}}}
+            zombiePhase+=moved>0?animalDt*6.f:0;
+            float targetGait=moved>0?1.f:0.f;zombieGait+=std::clamp(targetGait-zombieGait,-6*animalDt,6*animalDt);
             house[zombieCollider].x=zombieX-.35f;house[zombieCollider].z=zombieZ-.35f;
         }
         int uiW=0,uiH=0;SDL_GetWindowSize(w,&uiW,&uiH);
@@ -1400,7 +1402,7 @@ int main(int,char**){
         bool showSword=!settingsOpen&&!inventory.open&&inventory.swordEquipped()&&swordCount>0;
         bool grassTouching=!fly&&grounded&&std::abs(pos.y-eye-terrainHeight(pos.x,pos.z))<.23f;
         grassInteraction.update(pos,animalDt,grassTouching);
-        if(!renderer.render(pos,yaw,pitch,seatedOnSofa?0.f:playerGait,wire,terrainCount,staticCount,doorCount,doorOpen,sheepStart,sheepCount,playerShadowStart,seatedOnSofa?0u:playerShadowCount,legStart,legCount,actualX,actualYaw,gait,uiMesh,swordStart,showSword?swordCount:0,swingTime/swingDuration,attackType,zombieX,zombieZ,zombieYaw,std::sin(zombiePhase)*zombieGait,rifleStart,showRifle?rifleCount:0,flashStart,showRifle&&shotEffect>.12f?flashCount:0,shotEffect/.18f,reloadTime>0?std::sin(pi*reloadTime/1.2f):0.f,sheepTime,grassInteraction.contacts)){
+        if(!renderer.render(pos,yaw,pitch,seatedOnSofa?0.f:playerGait,wire,terrainCount,staticCount,doorCount,doorOpen,sheepStart,sheepCount,playerShadowStart,seatedOnSofa?0u:playerShadowCount,legStart,legCount,actualX,actualYaw,gait,uiMesh,swordStart,showSword?swordCount:0,swingTime/swingDuration,attackType,zombieX,zombieZ,zombieYaw,std::sin(zombiePhase)*zombieGait,cowX,cowZ,cowYaw,cowGait*std::sin(cowPhase),rifleStart,showRifle?rifleCount:0,flashStart,showRifle&&shotEffect>.12f?flashCount:0,shotEffect/.18f,reloadTime>0?std::sin(pi*reloadTime/1.2f):0.f,sheepTime,grassInteraction.contacts)){
             SDL_Log("SDL_GPU rendering failed: %s",SDL_GetError());running=false;
         }
     }
