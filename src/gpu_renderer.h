@@ -743,7 +743,7 @@ public:
         }
         // Build a directional-light view centred on the playable outdoor area.
         // One game day lasts 20 real minutes; start at 08:00.
-        const float sunAngle=waterTime*(2*pi/3600.f)+pi/6.f;
+        const float sunAngle=waterTime*(2*pi/1200.f)+pi/6.f;
         V sun{std::cos(sunAngle),.92f*std::sin(sunAngle),.28f};
         const float daylightAmount=std::clamp((sun.y+.10f)/.30f,0.f,1.f);
         const float dayBlend=daylightAmount*daylightAmount*(3.f-2.f*daylightAmount);
