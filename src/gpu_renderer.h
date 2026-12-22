@@ -767,8 +767,14 @@ public:
         }
         // Build a directional-light view centred on the playable outdoor area.
         // One game day lasts 20 real minutes; start at 08:00.
-        const float sunAngle=waterTime*0.012f;
-        V sun{-0.48f+0.10f*std::sin(sunAngle),0.82f,0.42f+0.08f*std::cos(sunAngle)};
+        // Full 20-minute day cycle: sunrise -> noon -> sunset -> night.
+        // Start at 09:00 so the sun is clearly visible when a new game begins.
+        const float dayPhase=std::fmod(waterTime/1200.f+0.375f,1.f);
+        const float solarAngle=2.f*pi*dayPhase-pi*.5f;
+        const float solarElevation=std::sin(solarAngle);
+        const float solarAzimuth=2.f*pi*(dayPhase-.25f);
+        const float horizontalSun=std::cos(solarAngle);
+        V sun{horizontalSun*std::cos(solarAzimuth),solarElevation,horizontalSun*std::sin(solarAzimuth)};
         const float daylightAmount=std::clamp((sun.y+.10f)/.30f,0.f,1.f);
         const float dayBlend=daylightAmount*daylightAmount*(3.f-2.f*daylightAmount);
         const float twilight=dayBlend*(1.f-std::clamp(sun.y/.45f,0.f,1.f));
