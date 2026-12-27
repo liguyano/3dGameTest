@@ -30,6 +30,8 @@ class GameClock {
     }
 public:
     void advance(double seconds){minute=std::fmod(minute+seconds,dayMinutes);}
+    void setMinutes(int value){minute=(value%1440+1440)%1440;}
+    void adjustMinutes(int delta){setMinutes(int(minute)+delta);}
     float phase()const{return float(minute/dayMinutes);}
     std::string time()const{
         char value[16];
@@ -48,7 +50,7 @@ public:
         if(arg.empty())return "Time  "+time();
         int target=parse(arg);
         if(target<0 || input>>extra)return "Usage  /time day, night or HH:MM (00:00-23:59)";
-        minute=target;
+        setMinutes(target);
         return "Time set to  "+time();
     }
 };

@@ -206,15 +206,40 @@ class Inventory {
     }
     int hit()const{for(int i=0;i<slots;++i)if((open||i<9)&&slotRect(i).contains(mouseX,mouseY))return i;return -1;}
 public:
-    void drawInteraction(const char* label){
+    // Provide normalized paint strokes for lettering on static world signs.
+    template<class Paint>
+    void signText(const char* label,const char* fallback,float w,float h,Paint paint){
+        auto* font=uiFont(36);
+        const char* cursor=label;
+        while(font && *cursor){
+            if(!TTF_FontHasGlyph(font,SDL_StepUTF8(&cursor,nullptr))){label=fallback;break;}
+        }
+        const auto& raster=rasterText(label,36);
+        if(raster.valid){
+            float k=std::min(w/raster.width,h/raster.height);
+            for(const auto& r:raster.runs)if(r.coverage>=5)
+                paint((r.x0-raster.left-raster.width*.5f)*k,
+                      (raster.height*.5f-r.y+raster.top-1)*k,(r.x1-r.x0)*k,k);
+            return;
+        }
+        float k=std::min(w/(6*std::strlen(fallback)),h/7);
+        float x=-.5f*k*(6*std::strlen(fallback)-1);
+        for(;*fallback;++fallback,x+=6*k){
+            const char* bits=glyph(*fallback);
+            for(int j=0;j<7;++j)for(int i=0;i<5;++i)
+                if(bits[5*j+i]=='1')paint(x+i*k,(2.5f-j)*k,k,k);
+        }
+    }
+    void drawInteraction(const char* label,bool watching=false){
+        float dy=watching?63.f:0.f;
         const V gold{1,.81f,.49f},ink{.075f,.065f,.055f};
         constexpr float size=1.8f;
         float width=48.f+6*size*std::strlen(label);
         float x=480-width*.5f;
-        rect(x,308,width,34,ink,.84f);
-        rect(x+6,313,24,24,gold);
-        text(x+13,318,"E",2.f,ink);
-        text(x+39,319,label,size,{1,.96f,.86f});
+        rect(x,308+dy,width,34,ink,.84f);
+        rect(x+6,313+dy,24,24,gold);
+        text(x+13,318+dy,"E",2.f,ink);
+        text(x+39,319+dy,label,size,{1,.96f,.86f});
     }
     void drawChat(bool active,const std::string& input,const std::string& reply){
         const V ink{.055f,.064f,.082f},gold{1,.80f,.46f},paper{1,.97f,.91f};
@@ -229,6 +254,50 @@ public:
             rect(18,y,602,28,ink,.78f);
             text(31,y+8,reply.empty()?"/time   /time night   /time 18:30":reply.c_str(),1.65f,gold);
         }
+    }
+    enum class WorldAction { Spawn, House, Farm, Flight, Preset, Adjust, Close };
+    struct WorldButton { Rect box; const char* label; WorldAction action; int minutes; };
+    inline static constexpr WorldButton worldButtons[]={
+        {{210,169,190,42},"SPAWN",WorldAction::Spawn,0},
+        {{210,221,190,42},"HOUSE",WorldAction::House,0},
+        {{210,273,190,42},"FARMLAND",WorldAction::Farm,0},
+        {{210,350,190,42},"FLIGHT",WorldAction::Flight,0},
+        {{440,169,150,42},"SUNRISE",WorldAction::Preset,360},
+        {{600,169,150,42},"DAY",WorldAction::Preset,540},
+        {{440,221,150,42},"NOON",WorldAction::Preset,720},
+        {{600,221,150,42},"SUNSET",WorldAction::Preset,1080},
+        {{440,273,150,42},"NIGHT",WorldAction::Preset,1260},
+        {{600,273,150,42},"MIDNIGHT",WorldAction::Preset,0},
+        {{440,350,70,42},"-1 H",WorldAction::Adjust,-60},
+        {{520,350,70,42},"+1 H",WorldAction::Adjust,60},
+        {{600,350,70,42},"-1 M",WorldAction::Adjust,-1},
+        {{680,350,70,42},"+1 M",WorldAction::Adjust,1},
+        {{600,414,150,38},"RESUME",WorldAction::Close,0}
+    };
+    const WorldButton* worldHit()const{
+        for(const auto& b:worldButtons)if(b.box.contains(mouseX,mouseY))return &b;
+        return nullptr;
+    }
+    const std::vector<Vertex>& drawWorld(int w,int h,const std::string& time,bool fly){
+        layout(w,h);mesh.clear();
+        V gold{.73f,.56f,.31f},paper{.95f,.87f,.69f};
+        frame({180,65,600,410},gold,{.16f,.13f,.10f},3);
+        text(210,87,"WORLD",4,paper);
+        text(210,138,"TELEPORT",2,gold);
+        text(440,138,"TIME",2,gold);
+        text(630,114,time.c_str(),4,paper);
+        rect(419,137,1,255,gold);
+        text(440,326,"ADJUST TIME",1.8f,gold);
+        const auto* hot=worldHit();
+        for(const auto& b:worldButtons){
+            auto r=b.box;
+            frame(r,gold,&b==hot?V{.42f,.34f,.21f}:V{.26f,.21f,.16f});
+            text(r.x+12,r.y+13,b.label,2,paper);
+            if(b.action==WorldAction::Flight)
+                text(r.x+135,r.y+13,fly?"ON":"OFF",2,fly?V{.55f,.91f,.56f}:gold);
+        }
+        text(210,426,"P / ESC   BACK TO GAME",1.8f,gold);
+        return mesh;
     }
     int settingsClick(float x,float y,int w,int h){
         layout(w,h);x=(x-ox)/scale;y=(y-oy)/scale;
@@ -289,7 +358,7 @@ public:
         }else if(held.id&&s.id==held.id){int n=std::min(held.count,limit(s.id)-s.count);s.count+=n;held.count-=n;if(!held.count)held={};}
         else std::swap(s,held);
     }
-    const std::vector<Vertex>& draw(int w,int h,int rounds=0,int reserve=0,bool reloading=false,bool hit=false,bool flashlightOn=false){
+    const std::vector<Vertex>& draw(int w,int h,int rounds=0,int reserve=0,bool reloading=false,bool hit=false,bool flashlightOn=false,bool watching=false){
         layout(w,h);mesh.clear();
         V gold{.73f,.56f,.31f},rim{.36f,.27f,.19f},dark{.16f,.13f,.10f},paper{.91f,.82f,.65f};
         if(open){
@@ -301,7 +370,7 @@ public:
             text(246,373,"B / ESC CLOSE",1.5f,paper);
             if(hover>=0&&items[hover].id){text(246,396,name(items[hover].id),2,paper);}
         }else{
-            rect(473,269,14,2,paper);rect(479,263,2,14,paper);
+            if(!watching){rect(473,269,14,2,paper);rect(479,263,2,14,paper);}
             text(246,453,name(items[selected].id),1.5f,paper);
             text(624,453,"B INVENTORY",1.5f,paper);
             if(flashlightEquipped()){

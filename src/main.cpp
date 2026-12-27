@@ -105,16 +105,19 @@ void sphere(){
         quad(spherePoint(a,c),spherePoint(a,d),spherePoint(b,d),spherePoint(b,c));
     }
 }
-constexpr int groundHalfExtent=50;
+#include "farm.h"
+constexpr int groundHalfExtent=50,groundEast=108;
 
 // Compact, rounded grassy hills. Their slopes taper to zero before reaching
 // the house, shrine, stone road or central animal meadow.
 struct TerrainHill {float x,z,rx,rz,height;};
 constexpr TerrainHill terrainHills[]={
     {-27.f,-20.f,17.f,14.f,5.2f},
-    {31.f,-22.f,15.f,14.f,5.8f},
+    {99.f,-23.f,8.f,21.f,5.8f},
     {-30.f,24.f,17.f,19.f,4.2f},
-    {33.f,30.f,13.f,15.f,3.8f},
+    {100.f,27.f,9.f,21.f,6.8f},
+    {68.f,-47.f,33.f,6.f,4.6f},
+    {49.f,48.f,30.f,6.f,3.8f},
     {0.f,-36.f,15.f,11.f,4.5f},
     {-21.f,0.f,10.f,8.f,2.7f}
 };
@@ -125,6 +128,7 @@ float creekCenter(float z){
 }
 float creekBankWidth(float z){return 3.8f+.25f*std::sin(z*.18f);}
 float terrainProfile(float x,float z){
+    if(Farm::contains(x,z))return Farm::height(x,z);
     float y=0.f;
     for(const auto& hill:terrainHills){
         float u=(x-hill.x)/hill.rx,v=(z-hill.z)/hill.rz;
@@ -134,6 +138,7 @@ float terrainProfile(float x,float z){
             y+=hill.height*t*t;
         }
     }
+    if(x>9 && x<101)y=std::max(y,Farm::apron(x,z));
     // Carve a shallow, smoothly sloping bed into the original hills.
     float d=std::abs(x-creekCenter(z));
     float t=std::clamp((d-1.0f)/(creekBankWidth(z)-1.0f),0.f,1.f);
@@ -147,9 +152,9 @@ V terrainVertex(int x,int z){
 // Interpolate the exact two triangles used by ground(), rather than the
 // analytic hill, so the walking surface always matches the visible mesh.
 float terrainHeight(float x,float z){
-    if(x< -groundHalfExtent||x>groundHalfExtent||
+    if(x< -groundHalfExtent||x>groundEast||
        z< -groundHalfExtent||z>groundHalfExtent)return 0.f;
-    int ix=std::min(int(std::floor(x)),groundHalfExtent-1);
+    int ix=std::min(int(std::floor(x)),groundEast-1);
     int iz=std::min(int(std::floor(z)),groundHalfExtent-1);
     float u=x-ix,v=z-iz;
     float a=terrainProfile(float(ix),float(iz));
@@ -170,7 +175,24 @@ V terrainNormal(int x,int z){
 void ground(){
     // Stable base colours: all fine and broad surface variation is evaluated
     // per pixel with filtered world-space noise, not on the terrain grid.
-    auto vertex=[&](int x,int z){
+    auto vertex=[&](int x,int z,float cellX,float cellZ){
+        if(Farm::path(cellX,cellZ)||Farm::contains(cellX,cellZ)){
+            V tint{.39f,.46f,.17f};
+            float part=.125f;
+            if(Farm::path(cellX,cellZ)){
+                tint={.61f,.535f,.415f};part=.20f;
+            }else if(cellZ>1 && cellZ<3){
+                tint=Farm::crossing(cellX)?V{.58f,.49f,.34f}:V{.30f,.30f,.18f};
+            }else if(Farm::bankDistance(x,z)>0){
+                tint=Farm::plotAt(cellX,cellZ).soil;
+            }
+            if(part==.125f && cellZ!=1.5f && cellZ!=2.5f &&
+               Farm::bankDistance(cellX,cellZ)>1){
+                part=.1875f;
+            }
+            sceneVertices.push_back({terrainVertex(x,z),terrainNormal(x,z),tint,part});
+            return;
+        }
         float cx=float(x),cz=float(z);
         float hillShade=1.f+.035f*terrainProfile(cx,cz);
         V tint{.235f*hillShade,.49f*hillShade,.16f*hillShade};
@@ -181,9 +203,10 @@ void ground(){
         tint={tint.x*(1-bank)+gravel.x*bank,tint.y*(1-bank)+gravel.y*bank,tint.z*(1-bank)+gravel.z*bank};
         sceneVertices.push_back({terrainVertex(x,z),terrainNormal(x,z),tint,.125f});
     };
-    for(int x=-groundHalfExtent;x<groundHalfExtent;++x)for(int z=-groundHalfExtent;z<groundHalfExtent;++z){
-        vertex(x,z);vertex(x,z+1);vertex(x+1,z+1);
-        vertex(x,z);vertex(x+1,z+1);vertex(x+1,z);
+    for(int x=-groundHalfExtent;x<groundEast;++x)for(int z=-groundHalfExtent;z<groundHalfExtent;++z){
+        auto corner=[&](int a,int b){vertex(a,b,x+.5f,z+.5f);};
+        corner(x,z);corner(x,z+1);corner(x+1,z+1);
+        corner(x,z);corner(x+1,z+1);corner(x+1,z);
     }
 }
 #include "house.inc"
@@ -484,7 +507,9 @@ float grassRandom(unsigned& seed){
     seed=grassHash(seed+0x9e3779b9u);
     return float(seed&0xffffffu)/16777216.f;
 }
+#include "farm.inc"
 bool grassPlaceable(float x,float z){
+    if(Farm::contains(x,z)||Farm::path(x,z))return false;
     constexpr float margin=.40f;
     auto rect=[&](float x0,float z0,float x1,float z1){
         return x>=x0-margin&&x<=x1+margin&&z>=z0-margin&&z<=z1+margin;
@@ -510,7 +535,7 @@ bool grassPlaceable(float x,float z){
 void drawGrass(){
     constexpr float spacing=.85f;
     constexpr int grid=int((2*groundHalfExtent-1.f)/spacing);
-    for(int iz=0;iz<grid;++iz)for(int ix=0;ix<grid;++ix){
+    for(int iz=0;iz<grid;++iz)for(int ix=0;ix<grid+int((groundEast-groundHalfExtent)/spacing);++ix){
         unsigned seed=grassHash(unsigned(ix+1)*73856093u^unsigned(iz+1)*19349663u);
         float x=-groundHalfExtent+.5f+(ix+.12f+.76f*grassRandom(seed))*spacing;
         float z=-groundHalfExtent+.5f+(iz+.12f+.76f*grassRandom(seed))*spacing;
@@ -613,11 +638,11 @@ bool raycastWorld(V origin,V direction,const std::vector<Block>& blocks,size_t i
     // Limit the cells to the horizontal bounds of the remaining ray.
     V end=plus(origin,times(direction,best));
     int x0=std::max(-groundHalfExtent,int(std::floor(std::min(origin.x,end.x))));
-    int x1=std::min(groundHalfExtent-1,int(std::floor(std::max(origin.x,end.x))));
+    int x1=std::min(groundEast-1,int(std::floor(std::max(origin.x,end.x))));
     int z0=std::max(-groundHalfExtent,int(std::floor(std::min(origin.z,end.z))));
     int z1=std::min(groundHalfExtent-1,int(std::floor(std::max(origin.z,end.z))));
     // A ray exactly on the positive edge still intersects its last grid cell.
-    if(x0==groundHalfExtent)x0=groundHalfExtent-1;
+    if(x0==groundEast)x0=groundEast-1;
     if(z0==groundHalfExtent)z0=groundHalfExtent-1;
     auto dot=[](V a,V b){return a.x*b.x+a.y*b.y+a.z*b.z;};
     auto terrainHit=[&](V a,V b,V c){
@@ -722,6 +747,7 @@ void makeTree(float x,float z,float s,unsigned seed){
     // Reuse existing collision blocks; add only after house mesh is baked.
     house.push_back({x-.30f*s,base,z-.30f*s,.60f*s,2.7f*s,.60f*s,.43f,.26f,.13f,true});
 }
+#include "farm_utilities.inc"
 void drawTrees(){
     makeTree(-5,6,1.0f,17);
     makeTree(4,12,.85f,29);
@@ -734,11 +760,11 @@ void drawTrees(){
     makeTree(3,25,1.15f,131);
     makeTree(17,26,1.18f,151);
     makeTree(5,34,1.30f,173);
-    makeTree(23,19,1.08f,191);
+    makeTree(94,19,1.08f,191);
     makeTree(-22,18,1.18f,211);
     makeTree(-31,-17,1.30f,239);
-    makeTree(30,-23,1.25f,251);
-    makeTree(37,9,1.1f,271);
+    makeTree(96,-23,1.25f,251);
+    makeTree(93,31,1.1f,271);
     makeTree(-27,34,1.15f,293);
 }
 
@@ -883,6 +909,7 @@ struct GrassInteraction {
 #include "gpu_renderer.h"
 #include "game_clock.h"
 #include "inventory.inc"
+#include "farm_signs.inc"
 int main(int,char**){
     if(!SDL_Init(SDL_INIT_VIDEO)){SDL_Log("%s",SDL_GetError());return 1;}
     const char* executableBase=SDL_GetBasePath();
@@ -900,7 +927,7 @@ int main(int,char**){
         meshPop();
     }
     // Replace the three original upstairs bed blocks only when the model loads.
-    auto loadFurniture=[&](const char* file,float x,float y,float z,float yaw,bool collision=true){
+    auto loadFurniture=[&](const char* file,float x,float y,float z,float yaw,bool collision=true,float modelScale=1.f){
         std::string relative=std::string("assets/models/")+file;
         std::string full=std::string(SDL_GetBasePath()?SDL_GetBasePath():"")+relative;
         size_t first=sceneVertices.size();
@@ -916,7 +943,7 @@ int main(int,char**){
         for(size_t i=first;i<sceneVertices.size();++i){
             auto& v=sceneVertices[i];
             float u=v.pos.x-(lo.x+hi.x)*.5f,w=v.pos.z-(lo.z+hi.z)*.5f;
-            v.pos={x+c*u+s*w,y+v.pos.y-lo.y,z-s*u+c*w};
+            v.pos={x+modelScale*(c*u+s*w),y+modelScale*(v.pos.y-lo.y),z+modelScale*(-s*u+c*w)};
             V n=v.normal;v.normal={c*n.x+s*n.z,n.y,-s*n.x+c*n.z};
             V p=v.pos;
             mn={std::min(mn.x,p.x),std::min(mn.y,p.y),std::min(mn.z,p.z)};
@@ -970,7 +997,9 @@ int main(int,char**){
     bool pictureFrameLoaded=loadFurniture("medieval_picture_frame.glb",pictureX,pictureY,pictureZ,pictureYaw,false);
     if(!pictureFrameLoaded)SDL_Log("Optional medieval_picture_frame.glb not found in assets/models");
     // Align the television's horizontal centre with the living-room tea table.
-    bool tvLoaded=loadFurniture("television.glb",HX+1.90f,.82f,HZ-3.48f,0);
+    constexpr float tvScale=1.36f;
+    constexpr V tvBase{HX+1.90f,.82f,HZ-3.48f};
+    bool tvLoaded=loadFurniture("television.glb",tvBase.x,tvBase.y,tvBase.z,0,true,tvScale);
     // Dining set: long axis along X, two stools on either long side.
     bool tableLoaded=loadFurniture("medieval_table.glb",HX-2.85f,.12f,HZ-.65f,0);
     // Food rests on the actual table top (floor .12 + model height .823).
@@ -1014,6 +1043,11 @@ int main(int,char**){
         }),house.end());
     }
     if(tvLoaded){
+        // Inset just inside the GLB bezel, in front of the glass reflection.
+        for(V uv: {V{0,0,0},V{1,0,0},V{1,1,0},V{0,0,0},V{1,1,0},V{0,1,0}}){
+            V screen=plus(tvBase,times({(uv.x-.5f)*1.178f,.191f+uv.y*.648f,.042f},tvScale));
+            sceneVertices.push_back({screen,{0,0,1},uv,.45f});
+        }
         wood(1.05f,.12f,-3.87f,1.7f,.70f,.78f);
         add(1.02f,.76f,-3.90f,1.76f,.06f,.84f,.52f,.31f,.15f);
     }
@@ -1021,6 +1055,8 @@ int main(int,char**){
     buildNameplate();
     house.insert(house.end(),furnitureColliders.begin(),furnitureColliders.end());
     drawTrees();
+    Farm::utilities();
+    Farm::roadSigns();
     drawShrine();
     drawCreekScenery();
     float cowX=-3.5f,cowZ=-5.5f,cowYaw=0,cowPhase=0,cowGait=0;
@@ -1032,6 +1068,7 @@ int main(int,char**){
     if(!loadGLB(modelPath.c_str(),0,0,5.0f,1.0f))
         loadGLB("assets/models/medieval_cart.glb",0,0,5.0f,1.0f);
     drawGrass();
+    Farm::grow();
     // Animated zombie uses local-space named rigid body parts.
     float zombieX=2.8f,zombieZ=5.8f,zombieYaw=0,zombiePhase=0,zombieGait=0;
     size_t zombieCollider=house.size();
@@ -1072,6 +1109,7 @@ int main(int,char**){
     for(size_t i=staticCount;i<sceneVertices.size();++i)sceneVertices[i].part=20;
     bakeGlass();
     bakeCreekWater();
+    Farm::water();
     Uint32 swordStart=Uint32(sceneVertices.size());
     std::string swordPath=std::string(SDL_GetBasePath()?SDL_GetBasePath():"")+"assets/models/medieval_sword.glb";
     if(!loadGLB(swordPath.c_str(),0,0,0,1,false))
@@ -1173,6 +1211,20 @@ int main(int,char**){
     if(!spawnFound)pos={0,terrainHeight(0,0)+eye+1.25f,0};
     float yaw=0,pitch=0,vy=0; bool fly=false, grounded=false;
     bool seatedOnSofa=false,seatTransition=false;
+    bool tvSeat=false;
+    float tvTime=0;
+    bool tvPlaying=false;
+    // Pelican, friendship, ghost story. Shuffle each set without repeating at the boundary.
+    constexpr float episodeSeconds[]={16.f,24.f,28.f};
+    int playlist[]={0,1,2},nextEpisode=3,episode=-1;
+    auto tuneNext=[&](){
+        if(nextEpisode==3){
+            for(int i=2;i>0;--i)std::swap(playlist[i],playlist[SDL_rand(i+1)]);
+            if(playlist[0]==episode)std::swap(playlist[0],playlist[1+SDL_rand(2)]);
+            nextEpisode=0;
+        }
+        episode=playlist[nextEpisode++];
+    };
     V preSitPosition{},seatMoveStart{},seatMoveTarget{};
     float preSitYaw=0,preSitPitch=0,seatYawStart=0,seatYawTarget=0;
     float seatPitchStart=0,seatPitchTarget=0,seatTransitionTime=0;
@@ -1183,10 +1235,10 @@ int main(int,char**){
         seatPitchStart=pitch;seatPitchTarget=targetPitch;
         seatTransitionTime=0;seatTransition=true;
     };
-    struct SitSpot { float x,z,yaw; const char* label; };
+    struct SitSpot { float x,z,yaw; const char* label; bool watchesTV=false; };
     // All usable seats: living-room sofa, four dining stools, and the desk chair.
     const SitSpot sitSpots[]={
-        {HX+1.80f,HZ+.14f,0.0f,"sofa"},
+        {HX+1.80f,HZ+.14f,1.6f,"sofa",true},
         {HX-3.35f,HZ-1.48f,pi,"dining stool"},
         {HX-2.35f,HZ-1.48f,pi,"dining stool"},
         {HX-3.35f,HZ+.18f,0.0f,"dining stool"},
@@ -1194,8 +1246,19 @@ int main(int,char**){
         {HX-3.30f,HZ+3.22f,-pi*.5f,"desk chair"}
     };
     GrassInteraction grassInteraction;
-    bool running=true,locked=true,wire=false,settingsOpen=false,flashlightOn=true;
-    auto toggleSettings=[&](){settingsOpen=!settingsOpen;locked=!settingsOpen;SDL_SetWindowRelativeMouseMode(w,locked);};
+    bool running=true,locked=true,wire=false,flashlightOn=true;
+    enum class Menu { Closed, Settings, World };
+    Menu menu=Menu::Closed;
+    auto setMenu=[&](Menu next){
+        menu=next;
+        locked=menu==Menu::Closed;
+        SDL_SetWindowRelativeMouseMode(w,locked);
+    };
+    auto teleport=[&](float x,float z,float heading=0.f,float tilt=0.f){
+        seatedOnSofa=seatTransition=fly=false;
+        pos={x,terrainHeight(x,z)+eye+.08f,z};
+        yaw=heading;pitch=tilt;vy=0;grounded=true;
+    };
     Inventory inventory;
     int rounds=12,reserve=48;
     float shotEffect=0,reloadTime=0,hitEffect=0;
@@ -1205,6 +1268,35 @@ int main(int,char**){
     float swingDuration=attackDurations[0],swingTime=swingDuration;
     float comboIdle=0;
     bool queuedAttack=false;
+    // A short visual impulse, independent of the patrol and collision position.
+    constexpr float recoilDuration=.48f;
+    float recoilAge=recoilDuration;
+    V recoilImpulse{},recoilStart{},zombieRecoil{};
+    auto reactToHit=[&](V direction,float strength,float twist){
+        recoilStart=zombieRecoil;
+        recoilAge=0;
+        float horizontal=std::max(.001f,std::hypot(direction.x,direction.z));
+        recoilImpulse={strength*direction.x/horizontal,twist,strength*direction.z/horizontal};
+    };
+    auto clearZombiePath=[&](V dir,float distance){
+        V hit,normal;
+        return !raycastWorld(pos,dir,house,zombieCollider,SIZE_MAX,distance,hit,normal);
+    };
+    auto swordContact=[&](){
+        if(!zombieLoaded || !swordCount)return;
+        float a=yaw*pi/180.f,b=pitch*pi/180.f;
+        V aim{std::sin(a)*std::cos(b),std::sin(b),-std::cos(a)*std::cos(b)};
+        V delta{zombieX-pos.x,0,zombieZ-pos.z};
+        float range=std::hypot(delta.x,delta.z);
+        delta.y=std::clamp(pos.y+range*std::tan(b),.35f,1.85f)-pos.y;
+        float distance=std::hypot(range,delta.y);
+        if(distance<.001f || distance>(attackType==1?2.65f:2.3f))return;
+        V dir=times(delta,1/distance);
+        float alignment=aim.x*dir.x+aim.y*dir.y+aim.z*dir.z;
+        if(alignment<(attackType==0?.72f:.88f) || !clearZombiePath(dir,distance))return;
+        if(attackType==0)dir=plus(dir,{-.65f*std::cos(a),0,-.65f*std::sin(a)});
+        reactToHit(dir,attackType==2?.52f:.42f,attackType==0?.38f:-.14f);
+    };
     auto startAttack=[&](){attackType=nextAttack;nextAttack=(nextAttack+1)%3;swingDuration=attackDurations[attackType];swingTime=0;comboIdle=0;queuedAttack=false;};
     auto toggleInventory=[&](){
         if(inventory.open){if(!inventory.close())return;locked=true;}
@@ -1284,7 +1376,7 @@ int main(int,char**){
     Uint64 last=SDL_GetTicksNS(),lastAnimalTick=last;
     while(running){
         Uint64 now=SDL_GetTicksNS();
-        clock.advance(double(now-last)*1e-9);
+        if(menu!=Menu::World)clock.advance(double(now-last)*1e-9);
         float dt=std::min(.05f,float(now-last)*1e-9f);last=now;
         float animalDt=std::min(.25f,float(now-lastAnimalTick)*1e-9f);lastAnimalTick=now;
         playerGait=0;
@@ -1297,7 +1389,13 @@ int main(int,char**){
             if(reloadTime==0){int n=std::min(gameMagazine-rounds,reserve);rounds+=n;reserve-=n;}
         }
         magazines.update(animalDt,previousReload,reloadTime,pos,yaw,pitch);
+        recoilAge=std::min(recoilDuration,recoilAge+animalDt);
+        float previousSwing=swingTime;
         swingTime=std::min(swingDuration,swingTime+animalDt);
+        // Cross the impact frame once even when a frame is skipped.
+        float contact=swingDuration*(attackType==0?.42f:.50f);
+        if(!inventory.open && inventory.swordEquipped() && previousSwing<contact && swingTime>=contact)
+            swordContact();
         if(inventory.open||!inventory.swordEquipped()){
             swingTime=swingDuration;queuedAttack=false;nextAttack=0;comboIdle=0;
         }else if(swingTime>=swingDuration){
@@ -1349,24 +1447,49 @@ int main(int,char**){
                 }
                 continue;
             }
-            if(enter && !inventory.open && !settingsOpen){
+            if(menu==Menu::World){
+                if(e.type==SDL_EVENT_KEY_DOWN&&!e.key.repeat &&
+                   (e.key.scancode==SDL_SCANCODE_P||e.key.scancode==SDL_SCANCODE_ESCAPE))
+                    setMenu(Menu::Closed);
+                const bool click=e.type==SDL_EVENT_MOUSE_BUTTON_DOWN&&e.button.button==SDL_BUTTON_LEFT;
+                if(click||e.type==SDL_EVENT_MOUSE_MOTION){
+                    int ww,hh;SDL_GetWindowSize(w,&ww,&hh);
+                    inventory.pointer(click?e.button.x:e.motion.x,click?e.button.y:e.motion.y,ww,hh);
+                    if(click)if(const auto* button=inventory.worldHit()){
+                        using A=Inventory::WorldAction;
+                        switch(button->action){
+                        case A::Spawn:teleport(0,0);break;
+                        case A::House:teleport(HX,HZ+8);break;
+                        case A::Farm:teleport(20,4,69,-10);break;
+                        case A::Flight:
+                            if(fly)teleport(HX,HZ+8);
+                            else{seatedOnSofa=seatTransition=false;fly=true;vy=0;}
+                            break;
+                        case A::Preset:clock.setMinutes(button->minutes);continue;
+                        case A::Adjust:clock.adjustMinutes(button->minutes);continue;
+                        case A::Close:break;
+                        }
+                        setMenu(Menu::Closed);
+                    }
+                }
+                continue;
+            }
+            if(enter && !inventory.open && menu==Menu::Closed){
                 chatting=SDL_StartTextInput(w);
                 if(!chatting)SDL_Log("Chat input: %s",SDL_GetError());
                 continue;
             }
             if(e.type==SDL_EVENT_KEY_DOWN&&!e.key.repeat){
                 auto sc=e.key.scancode;
-                if(settingsOpen){if(sc==SDL_SCANCODE_ESCAPE)toggleSettings();continue;}
+                if(menu==Menu::Settings){if(sc==SDL_SCANCODE_ESCAPE)setMenu(Menu::Closed);continue;}
                 if(sc==SDL_SCANCODE_B||(inventory.open&&sc==SDL_SCANCODE_ESCAPE)){toggleInventory();continue;}
                 if(sc>=SDL_SCANCODE_1&&sc<=SDL_SCANCODE_9){inventory.select(int(sc-SDL_SCANCODE_1));continue;}
                 if(inventory.open)continue;
-                if(sc==SDL_SCANCODE_ESCAPE){toggleSettings();continue;}
+                if(sc==SDL_SCANCODE_ESCAPE){setMenu(Menu::Settings);continue;}
+                if(sc==SDL_SCANCODE_P){setMenu(Menu::World);continue;}
                 if(e.key.scancode==SDL_SCANCODE_R&&inventory.rifleEquipped()&&rounds<gameMagazine&&reserve>0&&rifleCount&&reloadTime==0)reloadTime=MagazineEffects::duration;
-                if(e.key.scancode==SDL_SCANCODE_F1)wire=!wire;
                 if(sc==SDL_SCANCODE_F && inventory.flashlightEquipped())flashlightOn=!flashlightOn;
-                if(e.key.scancode==SDL_SCANCODE_H){seatedOnSofa=false;seatTransition=false;float floor=terrainHeight(HX,HZ+8);pos={HX,floor+eye+.04f,HZ+8};yaw=0;pitch=0;vy=0;grounded=true;}
-                if(e.key.scancode==SDL_SCANCODE_F2){seatedOnSofa=false;seatTransition=false;fly=!fly;vy=0; if(!fly){float floor=terrainHeight(HX,HZ+8);pos={HX,floor+eye+.08f,HZ+8};yaw=0;pitch=0;grounded=true;}}
-                if(e.key.scancode==SDL_SCANCODE_F3){seatedOnSofa=false;seatTransition=false;fly=false;pos.x=0.f;pos.z=0.f;float floor=terrainHeight(pos.x,pos.z);pos.y=floor+eye+.12f;yaw=0.f;pitch=0.f;vy=0.f;grounded=true;SDL_Log("F3 recovery: player=(%.2f, %.2f, %.2f), terrain=%.2f, feet clearance=%.2f",pos.x,pos.y,pos.z,floor,pos.y-eye-floor);}
+                if(sc==SDL_SCANCODE_H)teleport(HX,HZ+8);
                 if(sc==SDL_SCANCODE_E){
                     const auto target=interaction();
                     switch(target.action){
@@ -1379,7 +1502,8 @@ int main(int,char**){
                         break;
                     case Action::Sit:
                         preSitPosition=pos;preSitYaw=yaw;preSitPitch=pitch;
-                        beginSeatTransition({target.seat->x,1.12f,target.seat->z},target.seat->yaw,0.f);
+                        tvSeat=target.seat->watchesTV;
+                        beginSeatTransition({target.seat->x,1.12f,target.seat->z},target.seat->yaw,tvSeat?6.4f:0.f);
                         seatedOnSofa=true;vy=0;grounded=true;
                         SDL_Log("Sitting on %s. Press E to stand.",target.seat->label);
                         break;
@@ -1392,7 +1516,7 @@ int main(int,char**){
                 }
                 if(e.key.scancode==SDL_SCANCODE_SPACE && grounded && !fly){vy=5.0f;grounded=false;}
             }
-            if(settingsOpen){
+            if(menu==Menu::Settings){
                 if(e.type==SDL_EVENT_MOUSE_BUTTON_DOWN&&e.button.button==SDL_BUTTON_LEFT){
                     int ww=0,hh=0;SDL_GetWindowSize(w,&ww,&hh);
                     switch(inventory.settingsClick(e.button.x,e.button.y,ww,hh)){
@@ -1400,7 +1524,7 @@ int main(int,char**){
                         case 1:renderer.grassTexture=!renderer.grassTexture;break;
                         case 2:wire=!wire;break;
                         case 3:SDL_SetWindowFullscreen(w,(SDL_GetWindowFlags(w)&SDL_WINDOW_FULLSCREEN)==0);break;
-                        case 4:toggleSettings();break;
+                        case 4:setMenu(Menu::Closed);break;
                     }
                 }
                 continue;
@@ -1417,20 +1541,14 @@ int main(int,char**){
                 V direction{std::sin(a)*std::cos(b),std::sin(b),-std::cos(a)*std::cos(b)};
                 bool hitZombie=false;
                 if(zombieLoaded){
-                    V delta{zombieX-pos.x,1.0f-pos.y,zombieZ-pos.z};
-                    float along=delta.x*direction.x+delta.y*direction.y+delta.z*direction.z;
-                    V offset=sub(delta,times(direction,along));
-                    if(along>0&&along<30&&offset.x*offset.x+offset.y*offset.y+offset.z*offset.z<.65f*.65f){
-                        bool clear=true;
-                        for(float t=.2f;t<along-.7f&&clear;t+=.2f){
-                            V p=plus(pos,times(direction,t));
-                            for(size_t j=0;j<house.size();++j){
-                                if(j==zombieCollider)continue;
-                                const auto& box=house[j];
-                                if(box.solid&&p.x>box.x&&p.x<box.x+box.w&&p.y>box.y&&p.y<box.y+box.h&&p.z>box.z&&p.z<box.z+box.d){clear=false;break;}
-                            }
-                        }
-                        if(clear){hitEffect=.25f;hitZombie=true;}
+                    float distance=0;
+                    V normal;
+                    if(rayBlock(pos,direction,house[zombieCollider],30.f,distance,normal)
+                       && clearZombiePath(direction,distance)){
+                        float height=pos.y+direction.y*distance;
+                        float side=(pos.x-zombieX)*direction.z-(pos.z-zombieZ)*direction.x;
+                        reactToHit(direction,height>1.55f?.45f:.32f,side<0?-.22f:.22f);
+                        hitEffect=.25f;hitZombie=true;
                     }
                 }
                 if(!hitZombie){
@@ -1478,7 +1596,7 @@ int main(int,char**){
             pitch=seatPitchStart+(seatPitchTarget-seatPitchStart)*eased;
             if(t>=1.f){seatTransition=false;pos=seatMoveTarget;yaw=seatYawTarget;pitch=seatPitchTarget;}
         }
-        if(!chatting&&!settingsOpen&&!inventory.open&&!seatedOnSofa&&!seatTransition){
+        if(!chatting&&menu==Menu::Closed&&!inventory.open&&!seatedOnSofa&&!seatTransition){
         const bool* k=SDL_GetKeyboardState(nullptr);
         float a=yaw*pi/180, f=float(k[SDL_SCANCODE_W])-float(k[SDL_SCANCODE_S]),s=float(k[SDL_SCANCODE_D])-float(k[SDL_SCANCODE_A]);
         float len=std::max(1.f,std::sqrt(f*f+s*s)),speed=(k[SDL_SCANCODE_LSHIFT]?10.f:5.f)*dt/len;
@@ -1490,7 +1608,7 @@ int main(int,char**){
         }else{
             // Walking stays on visible terrain; free-flight mode remains unrestricted.
             constexpr float edge=groundHalfExtent-radius;
-            dx=std::clamp(pos.x+dx,-edge,edge)-pos.x;
+            dx=std::clamp(pos.x+dx,-edge,groundEast-radius)-pos.x;
             dz=std::clamp(pos.z+dz,-edge,edge)-pos.z;
             movePlayer(pos,dx,dz,grounded);
             float feet=pos.y-eye;
@@ -1522,12 +1640,19 @@ int main(int,char**){
         }
         playerGait=std::sin(playerWalkPhase)*playerWalkBlend;
         }else{playerWalkBlend=0.f;}
+        // Quick recoil, small counter-swing, then settle. Blend from the
+        // current pose on repeated hits rather than resetting to upright.
+        auto smooth=[](float t){t=std::clamp(t,0.f,1.f);return t*t*(3-2*t);};
+        float rise=smooth(recoilAge/.085f);
+        float settle=1-smooth((recoilAge-.085f)/.255f);
+        float rebound=.13f*smooth((recoilAge-.23f)/.11f)*(1-smooth((recoilAge-.34f)/.14f));
+        zombieRecoil=plus(times(recoilStart,1-rise),times(recoilImpulse,rise*settle-rebound));
         if(zombieLoaded){
             // Passive zombie patrol with a larger roaming radius and random destinations.
             zombiePause=std::max(0.f,zombiePause-animalDt);
             float zdx=zombieTargetX-zombieX,zdz=zombieTargetZ-zombieZ,zdistance=std::hypot(zdx,zdz);
             if(zdistance<.55f&&zombiePause<=0.f){zombiePause=1.f+animalRandom()*2.8f;chooseTarget(2.8f,5.8f,18.f,zombieTargetX,zombieTargetZ);}
-            float moved=0;bool zombieWalking=zombiePause<=0.f&&zdistance>=.55f;
+            float moved=0;bool zombieWalking=recoilAge>=.25f&&zombiePause<=0.f&&zdistance>=.55f;
             if(zombieWalking){float targetYaw=std::atan2(zdx,-zdz),diff=std::remainder(targetYaw-zombieYaw,2*pi);zombieYaw+=std::clamp(diff,-4.2f*animalDt,4.2f*animalDt);if(std::abs(diff)<.65f){float step=std::min(zdistance,.82f*animalDt),nx=zombieX+zdx/zdistance*step,nz=zombieZ+zdz/zdistance*step;auto freeAt=[&](float x,float z){auto hit=[&](const Block& b){return b.solid&&b.y<1.9f&&b.y+b.h>.23f&&x+.35f>b.x&&x-.35f<b.x+b.w&&z+.35f>b.z&&z-.35f<b.z+b.d;};for(size_t i=0;i<house.size();++i)if(i!=zombieCollider&&i!=sheepCollider&&i!=cowCollider&&hit(house[i]))return false;return !hit(doorBlock())&&(std::abs(pos.y-eye)>1.9f||std::hypot(x-pos.x,z-pos.z)>1.0f);};if(freeAt(nx,nz)&&std::abs(nx)<groundHalfExtent-2&&std::abs(nz)<groundHalfExtent-2){moved=std::hypot(nx-zombieX,nz-zombieZ);zombieX=nx;zombieZ=nz;}else{chooseTarget(2.8f,5.8f,18.f,zombieTargetX,zombieTargetZ);zombiePause=.7f;}}}
             zombiePhase+=moved>0?animalDt*6.f:0;
             float targetGait=moved>0?1.f:0.f;zombieGait+=std::clamp(targetGait-zombieGait,-6*animalDt,6*animalDt);
@@ -1535,19 +1660,34 @@ int main(int,char**){
         }
         int uiW=0,uiH=0;SDL_GetWindowSize(w,&uiW,&uiH);
         if(inventory.open){float mx=0,my=0;SDL_GetMouseState(&mx,&my);inventory.pointer(mx,my,uiW,uiH);}
-        const auto& uiMesh=settingsOpen?inventory.drawSettings(uiW,uiH,renderer.sunShadows,renderer.grassTexture,wire,(SDL_GetWindowFlags(w)&SDL_WINDOW_FULLSCREEN)!=0):inventory.draw(uiW,uiH,rounds,reserve,reloadTime>0,hitEffect>0,flashlightOn);
-        if(!settingsOpen && !inventory.open && (chatting || SDL_GetTicks()<replyUntil))
-            inventory.drawChat(chatting,chatInput,chatReply);
-        if(!settingsOpen && !inventory.open && !chatting){
-            if(const char* prompt=interaction().prompt)inventory.drawInteraction(prompt);
+        const bool watching=tvLoaded && seatedOnSofa && tvSeat && !seatTransition;
+        if(watching && !tvPlaying){
+            nextEpisode=3;
+            tuneNext();
+            tvTime=0;
+        }else if(watching){
+            tvTime+=animalDt;
+            const float duration=episodeSeconds[episode];
+            if(tvTime>=duration){
+                tvTime-=duration;
+                tuneNext();
+            }
         }
-        bool showRifle=!settingsOpen&&!inventory.open&&inventory.rifleEquipped()&&rifleCount>0;
-        bool showSword=!settingsOpen&&!inventory.open&&inventory.swordEquipped()&&swordCount>0;
-        bool showFlashlight=inventory.flashlightEquipped()&&!settingsOpen&&!inventory.open;
+        tvPlaying=watching;
+        const auto& uiMesh=menu==Menu::World?inventory.drawWorld(uiW,uiH,clock.time(),fly):
+            menu==Menu::Settings?inventory.drawSettings(uiW,uiH,renderer.sunShadows,renderer.grassTexture,wire,(SDL_GetWindowFlags(w)&SDL_WINDOW_FULLSCREEN)!=0):inventory.draw(uiW,uiH,rounds,reserve,reloadTime>0,hitEffect>0,flashlightOn,watching);
+        if(menu==Menu::Closed && !inventory.open && (chatting || SDL_GetTicks()<replyUntil))
+            inventory.drawChat(chatting,chatInput,chatReply);
+        if(menu==Menu::Closed && !inventory.open && !chatting){
+            if(const char* prompt=interaction().prompt)inventory.drawInteraction(prompt,watching);
+        }
+        bool showRifle=menu==Menu::Closed&&!inventory.open&&inventory.rifleEquipped()&&rifleCount>0;
+        bool showSword=menu==Menu::Closed&&!inventory.open&&inventory.swordEquipped()&&swordCount>0;
+        bool showFlashlight=inventory.flashlightEquipped()&&menu==Menu::Closed&&!inventory.open;
         bool beamOn=inventory.flashlightEquipped()&&flashlightOn;
         bool grassTouching=!fly&&grounded&&std::abs(pos.y-eye-terrainHeight(pos.x,pos.z))<.23f;
         grassInteraction.update(pos,animalDt,grassTouching);
-        if(!renderer.render(pos,yaw,pitch,seatedOnSofa?0.f:playerGait,wire,terrainCount,staticCount,doorCount,doorOpen,sheepStart,sheepCount,playerShadowStart,seatedOnSofa?0u:playerShadowCount,legStart,legCount,actualX,actualZ,actualYaw,gait,uiMesh,swordStart,showSword?swordCount:0,swingTime/swingDuration,attackType,zombieX,zombieZ,zombieYaw,std::sin(zombiePhase)*zombieGait,cowX,cowZ,cowYaw,cowGait*std::sin(cowPhase),beamOn,flashlightStart,showFlashlight?flashlightCount:0,rifleStart,showRifle?rifleCount:0,flashStart,showRifle&&shotEffect>.12f?flashCount:0,shotEffect/.18f,reloadTime>0?1.f-reloadTime/MagazineEffects::duration:0.f,magazines,sheepTime,clock.phase(),grassInteraction.contacts)){
+        if(!renderer.render(pos,yaw,pitch,seatedOnSofa?0.f:playerGait,wire,terrainCount,staticCount,doorCount,doorOpen,sheepStart,sheepCount,playerShadowStart,seatedOnSofa?0u:playerShadowCount,legStart,legCount,actualX,actualZ,actualYaw,gait,uiMesh,swordStart,showSword?swordCount:0,swingTime/swingDuration,attackType,zombieX,zombieZ,zombieYaw,std::sin(zombiePhase)*zombieGait,zombieRecoil,cowX,cowZ,cowYaw,cowGait*std::sin(cowPhase),beamOn,flashlightStart,showFlashlight?flashlightCount:0,rifleStart,showRifle?rifleCount:0,flashStart,showRifle&&shotEffect>.12f?flashCount:0,shotEffect/.18f,reloadTime>0?1.f-reloadTime/MagazineEffects::duration:0.f,magazines,watching?tvTime:-1.f,episode,sheepTime,clock.phase(),grassInteraction.contacts)){
             SDL_Log("SDL_GPU rendering failed: %s",SDL_GetError());running=false;
         }
     }

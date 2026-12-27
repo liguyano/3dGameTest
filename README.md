@@ -12,7 +12,7 @@ cmake --build build -j 8
 .\build\3dGameTest.exe
 ```
 
-The console logs the SDL_GPU backend and uploaded vertex count. Controls: WASD, mouse, Space jump, Shift sprint, H house, E door, F1 wireframe (if supported), F2 fly (Space/Ctrl up/down), R reload, Escape mouse capture. Close the window to quit.
+The console logs the SDL_GPU backend and uploaded vertex count. Controls: WASD, mouse, Space jump, Shift sprint, H house, E door, P world menu (teleport, flight, time presets and hour/minute adjustment), Space/Ctrl fly up/down, R reload, Escape settings (including wireframe). The world clock pauses while the P menu is open. Turning flight off returns you to the house. Close the window to quit.
 
 This is an experimental Windows renderer; no textures, shadow maps or performance benchmark yet.
 

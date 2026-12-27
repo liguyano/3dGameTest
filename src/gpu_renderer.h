@@ -18,18 +18,18 @@ constexpr V houseLamps[]={
 static_assert(sizeof(houseLamps)/sizeof(V)==8);
 static const char* shaderSource=R"HLSL(
 cbuffer Camera : register(b0, space1) {
-    float4 eyePosition;
+    float4 eyePosition; // xyz camera, w selects the TV episode
     float4 rightAxis;
     float4 upAxis;
     float4 forwardAxis;
     float4 projection;
     float4 animal; // x,z,yaw, enabled
     float4 joint; // local pivot x,y,z, swing angle
-    float4 weapon; // attack phase, attack type, reserved
+    float4 weapon; // attack phase, attack type, door angle, TV seconds (-1 off)
     float4 zombie; // x,z,yaw,gait
     float4 rifle; // cosmetic animation, reload animation, flash, environment time
     float4 playerShadow; // world x, world z, yaw radians, feet world height
-    float4 playerShadowMotion; // gait amount, reserved
+    float4 playerShadowMotion; // player gait, zombie lean X, twist, lean Z
     float4 cow; // world x, world z, yaw, gait
     float4 grassContacts[8]; // x,z,terrain height, remaining pressure
     float4 propAxes[40]; // gun, held magazine and eight world instances
@@ -64,6 +64,9 @@ struct VSInput { float3 pos:TEXCOORD0; float3 normal:TEXCOORD1; float3 color:TEX
 struct VSOutput { float4 pos:SV_Position; float3 normal:TEXCOORD0; float3 color:TEXCOORD1; float alpha:TEXCOORD2; float3 surface:TEXCOORD3; float4 shadowPos:TEXCOORD4; nointerpolation int material:TEXCOORD5; };
 float3 propRotate(uint base,float3 p){
     return propAxes[base].xyz*p.x+propAxes[base+1].xyz*p.y+propAxes[base+2].xyz*p.z;
+}
+float3 rotateHit(float3 v,float3 axis,float sine,float cosine){
+    return v*cosine+cross(axis,v)*sine+axis*dot(axis,v)*(1-cosine);
 }
 VSOutput VSMain(VSInput i,uint instance:SV_InstanceID) {
     VSOutput o;
@@ -202,6 +205,7 @@ VSOutput VSMain(VSInput i,uint instance:SV_InstanceID) {
         }else if(i.part==13||i.part==14){
             pivot=float3(i.part==13?-.34:.34,1.48,0);
             angle=(i.part==13?-1:1)*zombie.w*.13;
+            angle+=(i.part==13?1.35:.85)*length(playerShadowMotion.yw);
         }
         float s=sin(angle),c=cos(angle);
         float3 v=q-pivot;
@@ -210,6 +214,17 @@ VSOutput VSMain(VSInput i,uint instance:SV_InstanceID) {
         s=sin(zombie.z);c=cos(zombie.z);
         worldPos=float3(zombie.x+c*q.x+s*q.z,q.y+.045*abs(zombie.w),zombie.y-s*q.x+c*q.z);
         normal=float3(c*normal.x+s*normal.z,normal.y,-s*normal.x+c*normal.z);
+        // Rigid upper-body rotation around the hips, in the impact direction.
+        // The same pose runs in the colour, sun and flashlight passes.
+        float3 impulse=playerShadowMotion.yzw;
+        float amount=length(impulse);
+        if(i.part!=11 && i.part!=12 && amount>.0001){
+            float3 axis=float3(impulse.z,impulse.y,-impulse.x)/amount;
+            float3 hips=float3(zombie.x,.86,zombie.y);
+            sincos(amount,s,c);
+            worldPos=hips+rotateHit(worldPos-hips,axis,s,c);
+            normal=rotateHit(normal,axis,s,c);
+        }
     }else if(i.part>0.5){
         float3 q=i.pos-float3(6.5,0,3.5);
         float3 pivot=float3(i.part<2.5?-.34:.34,.73,(i.part==1||i.part==3)?-.53:.53);
@@ -240,6 +255,13 @@ VSOutput VSMain(VSInput i,uint instance:SV_InstanceID) {
                        dot(shadowRel,shadowForward.xyz)*shadowParams.y+.5,1);
     o.normal=normal;
     o.color=i.color;
+    if(i.part==.1875)o.material=-7;
+    if(i.part==.20)o.material=-8;
+    if(i.part==.45){
+        o.material=-4-int(eyePosition.w);
+        o.color.z=weapon.w;
+        if(weapon.w<0)o.pos=float4(0,0,-1,1);
+    }
     if(i.part==7.f){
         float wave=sin(i.pos.z*3.4-i.pos.x*1.2-rifle.w*2.7);
         float ripple=sin(i.pos.z*6.1+i.pos.x*2.3-rifle.w*4.0);
@@ -462,11 +484,19 @@ float3 skyRadiance(float3 viewPlane,float3 cameraForward,float3 sun){
     [branch] if(night>0)sky=nightSky(sky,ray,viewPlane,cameraForward,night);
     return sky;
 }
+)HLSL"
+#include "pelican_tv.inc"
+#include "friendship_tv.inc"
+#include "umbrella_tv.inc"
+R"HLSL(
 float4 PSMain(VSOutput i):SV_Target0 {
     // Derivatives must be evaluated before any material-dependent branch or
     // early return. World position stays perspective-correct; material is flat.
     float2 terrainDx=ddx_fine(i.surface.xz);
     float2 terrainDy=ddy_fine(i.surface.xz);
+    [branch] if(i.material==-6)return float4(umbrellaShow(i.color.xy,i.color.z),1);
+    [branch] if(i.material==-5)return float4(friendshipShow(i.color.xy,i.color.z),1);
+    [branch] if(i.material==-4)return float4(pelicanShow(i.color.xy,i.color.z),1);
     if(i.material==-3)return float4(skyRadiance(i.surface,i.normal,sunDirection.xyz),1);
     if(i.alpha<.99)return float4(i.color,i.alpha);
     if(dot(i.normal,i.normal)<0.001)return float4(i.color,1);
@@ -486,6 +516,21 @@ float4 PSMain(VSOutput i):SV_Target0 {
         // so low noise values never become nearly black grooves.
         float3 variation=lerp(float3(.10,.085,.065),float3(.23,.32,.105),grass);
         albedo=saturate(i.color+terrainVariation*variation);
+    }
+    [branch] if(i.material==-7 || i.material==-8){
+        float2 f=i.surface.xz;
+        float pixel=max(length(terrainDx),length(terrainDy));
+        float patch=terrainNoise(f*.65).x;
+        float grit=terrainNoise(f*9).x*(1-smoothstep(.04,.16,pixel));
+        float fine=terrainNoise(f*42).x*(1-smoothstep(.01,.04,pixel));
+        if(i.material==-7){
+            float row=(f.x-.049*sin(f.y*1.7+f.x)+.034*patch)*12.56637;
+            float ridge=-cos(row)*(1-smoothstep(.10,.29,pixel));
+            albedo*=1+.23*ridge+.29*patch+.37*grit+.44*fine;
+        }else{
+            float track=abs(abs(f.y-4+.023*patch)-.59);
+            albedo*=1-.18*(1-smoothstep(.06,.17,track))+.13*patch+.16*grit+.21*fine;
+        }
     }
     float3 daylight=albedo*(skyFill+0.72*sunDiffuse)*sunTint;
     float3 flashlightContribution=0;
@@ -834,7 +879,7 @@ public:
         bulletHoleVertexCount=Uint32(mesh.size());
         return true;
     }
-    bool render(V pos,float yaw,float pitch,float playerGait,bool wire,Uint32 groundCount,Uint32 staticCount,Uint32 doorCount,bool open,Uint32 sheepStart,Uint32 sheepCount,Uint32 playerShadowStart,Uint32 playerShadowCount,const Uint32* legStart,const Uint32* legCount,float sheepX,float sheepZ,float sheepYaw,float gait,const std::vector<Vertex>& ui,Uint32 swordStart,Uint32 swordCount,float swingPhase,int attackType,float zx,float zz,float zy,float zg,float cowX,float cowZ,float cowYaw,float cowGait,bool flashlightOn,Uint32 flashlightStart,Uint32 flashlightCount,Uint32 rifleStart,Uint32 rifleCount,Uint32 flashStart,Uint32 flashCount,float kick,float reloadPose,const MagazineEffects& magazines,float waterTime,float dayPhase,const GrassContact* contacts){
+    bool render(V pos,float yaw,float pitch,float playerGait,bool wire,Uint32 groundCount,Uint32 staticCount,Uint32 doorCount,bool open,Uint32 sheepStart,Uint32 sheepCount,Uint32 playerShadowStart,Uint32 playerShadowCount,const Uint32* legStart,const Uint32* legCount,float sheepX,float sheepZ,float sheepYaw,float gait,const std::vector<Vertex>& ui,Uint32 swordStart,Uint32 swordCount,float swingPhase,int attackType,float zx,float zz,float zy,float zg,V zombieRecoil,float cowX,float cowZ,float cowYaw,float cowGait,bool flashlightOn,Uint32 flashlightStart,Uint32 flashlightCount,Uint32 rifleStart,Uint32 rifleCount,Uint32 flashStart,Uint32 flashCount,float kick,float reloadPose,const MagazineEffects& magazines,float tvTime,int episode,float waterTime,float dayPhase,const GrassContact* contacts){
         auto* cmd=SDL_AcquireGPUCommandBuffer(device);
         if(!cmd)return false;
         SDL_GPUTexture* back=nullptr;Uint32 w=0,h=0;
@@ -858,11 +903,11 @@ public:
         float sy=std::sin(a),cy=std::cos(a),sp=std::sin(b),cp=std::cos(b);
         constexpr float n=.1f,f=150.f;
         float scale=1/std::tan(60.f*pi/360.f);
-        float camera[52+grassContactCount*4+160]={pos.x,pos.y,pos.z,0,cy,0,sy,0,
+        float camera[52+grassContactCount*4+160]={pos.x,pos.y,pos.z,float(episode),cy,0,sy,0,
             -sy*sp,cp,cy*sp,0,sy*cp,sp,-cy*cp,0,
-            scale*float(h)/float(w),scale,f/(f-n),-n*f/(f-n),sheepX,sheepZ,sheepYaw,1,0,0,0,gait,swingPhase,float(attackType),doorAngle,0,zx,zz,zy,zg,kick,reloadPose,flashCount?1.f:0.f,waterTime};
+            scale*float(h)/float(w),scale,f/(f-n),-n*f/(f-n),sheepX,sheepZ,sheepYaw,1,0,0,0,gait,swingPhase,float(attackType),doorAngle,tvTime,zx,zz,zy,zg,kick,reloadPose,flashCount?1.f:0.f,waterTime};
         camera[40]=pos.x;camera[41]=pos.z;camera[42]=yaw*pi/180.f;camera[43]=pos.y-1.65f;
-        camera[44]=playerGait;camera[45]=0;camera[46]=0;camera[47]=0;
+        camera[44]=playerGait;camera[45]=zombieRecoil.x;camera[46]=zombieRecoil.y;camera[47]=zombieRecoil.z;
         camera[48]=cowX;camera[49]=cowZ;camera[50]=cowYaw;camera[51]=cowGait;
         static_assert(grassContactCount==8,"HLSL and camera contact counts must match");
         for(int i=0;i<grassContactCount;++i){
