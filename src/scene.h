@@ -1,5 +1,6 @@
 #pragma once
 #include "ballistics.h"
+#include "railway.h"
 #include <string>
 #include "magazine.h"
 #include "fish.h"
@@ -38,6 +39,7 @@ struct Scene {
     bool tvLoaded=false,pictureFrameLoaded=false;
     static constexpr float pictureX=HX-3.9f,pictureY=4.10f,pictureZ=HZ-4.78f,pictureYaw=0.0f;
 
+    Rail::Shuttle train;
     Monsters monsters;
     MagazineEffects magazines;
     Rivers::Effects waterFX;

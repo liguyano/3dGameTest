@@ -34,6 +34,7 @@ cbuffer Camera : register(b0, space1) {
     float4 propAxes[40]; // gun, held magazine and eight world instances
     float4 arrowPose[48];
     float4 furnishings[16];
+    float4 railPose[4];
 };
 cbuffer ShadowMatrices : register(b1, space1) {
     float4 shadowCenter;
@@ -205,6 +206,16 @@ VSOutput VSMain(VSInput i,uint instance:SV_InstanceID) {
         float bendPressure=pressure*bend*bend;
         worldPos.xz+=away*(.34f*bendPressure);
         worldPos.y-=.11f*bendPressure;
+    }else if(i.part>=40 && i.part<48){
+        int car=int(i.part-40)/4;
+        int piece=int(i.part-40)-4*car;
+        float4 origin=railPose[2*car];
+        float3 along=railPose[2*car+1].xyz;
+        float3 lateral=float3(.999838,0,-.018);
+        float3 vertical=cross(along,lateral);
+        float slide=piece==1?-.65:(piece==2?.65:0);
+        worldPos=origin.xyz+lateral*i.pos.x+vertical*i.pos.y+along*(i.pos.z+slide*origin.w);
+        normal=lateral*i.normal.x+vertical*i.normal.y+along*i.normal.z;
     }else if(i.part>=30.f && i.part<35.f){
         float3 q=i.pos;float3 pivot=float3(0,0,0);float angle=0;
         float gait=playerShadowMotion.x*.62;
@@ -336,6 +347,11 @@ VSOutput VSMain(VSInput i,uint instance:SV_InstanceID) {
                        dot(shadowRel,shadowForward.xyz)*shadowParams.y+.5,1);
     o.normal=normal;
     o.color=i.color;
+    if(i.part>=40 && i.part<48)o.material=-11;
+    if(i.part==43 || i.part==47){
+        bool head=(i.part==47)==(railPose[1].w>0);
+        o.color=head?float3(1,.97,.74):float3(1,.08,.025);
+    }
     if(i.part>=100 && i.part<200){
         float age=mobs[int((i.part-100)*.125)*3+2].z;
         o.color=lerp(o.color,float3(1,.54,.22),.65*(1-smoothstep(0,.145,age)));
@@ -745,6 +761,7 @@ float4 PSMain(VSOutput i):SV_Target0 {
             daylight+=albedo*float3(1,.86,.65)*(.46*studio+(.18+.22*(1-day))*porch);
         }
     }
+    if(i.material==-11)daylight=max(daylight,albedo*float3(.48,.49,.5));
     float3 flashlightContribution=0;
     float3 p=i.surface-houseOrigin.xyz;
     // Fade the whole beam on sunlit outdoor surfaces, keeping shade and interiors lit.
@@ -1149,7 +1166,7 @@ class GpuRenderer {
         constexpr float n=.1f,f=150.f;
         float scale=1/std::tan((60.f-21.f*weapon.aimZoom)*pi/360.f);
         static_assert(FishSchool::capacity==48);
-        constexpr int cameraFloats=52+grassContactCount*4+120+32+8*FishSchool::capacity+160+8*Combat::arrowLimit+4*Furniture::capacity;
+        constexpr int cameraFloats=52+grassContactCount*4+120+32+8*FishSchool::capacity+160+8*Combat::arrowLimit+4*Furniture::capacity+16;
         float camera[cameraFloats]={pos.x,pos.y,pos.z,float(frame.episode),cy,0,sy,0,
             -sy*sp,cp,cy*sp,0,sy*cp,sp,-cy*cp,0,
             scale*float(h)/float(w),scale,f/(f-n),-n*f/(f-n),sheep.x,sheep.z,sheep.yaw,1,0,0,0,sheep.gait,swingPhase,float(weapon.attackType),doorAngle,frame.tvTime,0,0,0,0,kick,reloadPose,flashCount?1.f:0.f,frame.elapsed};
@@ -1179,7 +1196,8 @@ class GpuRenderer {
         }
         static_assert(Combat::arrowLimit==24);
         static_assert(Furniture::capacity==16);
-        scene.furniture.pack(camera+cameraFloats-4*Furniture::capacity);
+        scene.furniture.pack(camera+cameraFloats-16-4*Furniture::capacity);
+        scene.train.pack(camera+cameraFloats-16);
         camera[32]=weapon.draw;
         float* axes=koi+8*FishSchool::capacity;
         Uint32 flyingCount=0;

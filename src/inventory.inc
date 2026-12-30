@@ -239,7 +239,7 @@ public:
             text(31,y+8,reply.empty()?"/time   /time night   /time 18:30":reply.c_str(),1.65f,gold);
         }
     }
-    enum class WorldAction { Spawn, House, Town, Farm, Explore, Flight, Preset, Adjust, Close };
+    enum class WorldAction { Spawn, House, Town, Station, Farm, Explore, Flight, Preset, Adjust, Close };
     struct WorldButton { Rect box; const char* label; WorldAction action; int minutes; };
     inline static constexpr WorldButton worldButtons[]={
         {{210,169,190,36},"SPAWN",WorldAction::Spawn,0},
@@ -247,7 +247,8 @@ public:
         {{210,251,190,36},"FARMLAND",WorldAction::Farm,0},
         {{210,292,190,36},"EXPLORE",WorldAction::Explore,0},
         {{210,333,190,36},"FLIGHT",WorldAction::Flight,0},
-        {{210,374,190,36},"TOWN",WorldAction::Town,0},
+        {{210,374,80,36},"TOWN",WorldAction::Town,0},
+        {{298,374,102,36},"STATION",WorldAction::Station,0},
         {{440,169,150,42},"SUNRISE",WorldAction::Preset,360},
         {{600,169,150,42},"DAY",WorldAction::Preset,540},
         {{440,221,150,42},"NOON",WorldAction::Preset,720},

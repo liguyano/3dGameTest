@@ -45,7 +45,7 @@ static float naturalProfile(float x,float z){
     return Rivers::carve(x,z,Wild::profile(x,z,bed*(1.f-blend)+y*blend));
 }
 float terrainProfile(float x,float z){
-    return TownRoute::surface(x,z,naturalProfile(x,z));
+    return Rail::surface(x,z,TownRoute::surface(x,z,naturalProfile(x,z)));
 }
 V terrainVertex(int x,int z){
     return {float(x),terrainProfile(float(x),float(z)),float(z)};
@@ -451,6 +451,7 @@ float grassRandom(unsigned& seed){
 }
 #include "farm.inc"
 bool grassPlaceable(float x,float z){
+    if(Rail::clearance(x,z)<.8f)return false;
     if(Farm::contains(x,z)||Farm::path(x,z)||(x>=Farm::east&&std::abs(z-4)<1))return false;
     constexpr float margin=.40f;
     auto rect=[&](float x0,float z0,float x1,float z1){
@@ -582,8 +583,8 @@ void makeTree(float x,float z,float s,unsigned seed){
 }
 #include "farm_utilities.inc"
 void drawTrees(){
-    makeTree(-5,6,1.0f,17);
-    makeTree(-6.5f,22,.85f,29);
+    makeTree(-8.4f,4,1.0f,17);
+    makeTree(-10,37,.85f,29);
     makeTree(14,5,1.15f,43);
     makeTree(18,-5,1.0f,61);
     makeTree(3,-13,1.1f,73);
@@ -602,6 +603,7 @@ void drawTrees(){
 }
 
 #include "town_route.inc"
+#include "railway.inc"
 #include "wilderness.inc"
 #include "farm_signs.inc"
 #include "town.inc"

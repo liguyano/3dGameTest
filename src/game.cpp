@@ -41,7 +41,7 @@ class Game {
         {HX-2.35f,HZ+.18f,0.0f,"dining stool",false},
         {HX-3.30f,HZ+3.22f,-pi*.5f,"desk chair",false}
     };
-    enum class Action { None, Stand, Picture, Sit, Door };
+    enum class Action { None, Stand, Picture, Sit, Door, WaitTrain, Board, Alight };
     struct Interaction {
         Action action;
         const char* prompt;
@@ -73,6 +73,14 @@ class Game {
     Interaction interaction(){
         if(player.seatTransition)return {Action::None,nullptr};
         if(player.seated)return {Action::Stand,"STAND UP"};
+        auto& train=scene.train;
+        if(train.riding)return train.ready(train.stop)?Interaction{Action::Alight,"GET OFF"}:Interaction{Action::None,nullptr};
+        int station=train.stationAt(player.pos);
+        if(!player.fly && station>=0){
+            if(train.ready(station))return {Action::Board,"BOARD TRAIN"};
+            if(train.stop==station && train.stopped())return {Action::None,nullptr};
+            return {Action::WaitTrain,"WAIT FOR TRAIN"};
+        }
         if(lookingAtPicture())return {Action::Picture,"CHANGE PICTURE"};
         if(!player.fly && player.pos.y<3){
             const SitSpot* nearest=nullptr;
@@ -118,7 +126,7 @@ class Game {
 
     bool movingFurniture() const {
         return locked && !inventory.open && !chatting && menu==Menu::Closed &&
-               !player.seated && !player.seatTransition && !inventory.rifleEquipped() &&
+               !scene.train.riding && !player.seated && !player.seatTransition && !inventory.rifleEquipped() &&
                !inventory.flashlightEquipped() && !inventory.bowEquipped();
     }
 
@@ -205,7 +213,7 @@ class Game {
     }
 
     bool bowReady() const {
-        return locked && !chatting && !inventory.open && menu==Menu::Closed && inventory.bowEquipped();
+        return !scene.train.riding && locked && !chatting && !inventory.open && menu==Menu::Closed && inventory.bowEquipped();
     }
 
     void pollEvents(){
@@ -265,9 +273,17 @@ class Game {
                     inventory.pointer(click?e.button.x:e.motion.x,click?e.button.y:e.motion.y,ww,hh);
                     if(click)if(const auto* button=inventory.worldHit()){
                         using A=Inventory::WorldAction;
+                        if(button->action!=A::Close && button->action!=A::Preset && button->action!=A::Adjust)
+                            scene.train.riding=false;
                         switch(button->action){
                         case A::Spawn:player.teleport(player.spawnPoint.x,player.spawnPoint.z);break;
                         case A::House:player.teleport(HX,HZ+8);break;
+                        case A::Station:{
+                            V p=Rail::point(0);
+                            player.teleport(p.x+3,p.z-6,-90,0);
+                            player.pos.y=p.y+Rail::platform+eye;
+                            break;
+                        }
                         case A::Town:player.teleport(TownRoute::origin.x,TownRoute::origin.z+10,180,0);break;
                         case A::Farm:player.teleport(20,4,69,-10);break;
                         case A::Explore:{
@@ -307,10 +323,25 @@ class Game {
                 }
                 if(e.key.scancode==SDL_SCANCODE_R&&inventory.rifleEquipped())combat.reload();
                 if(sc==SDL_SCANCODE_F && inventory.flashlightEquipped())flashlightOn=!flashlightOn;
-                if(sc==SDL_SCANCODE_H)player.teleport(HX,HZ+8);
+                if(sc==SDL_SCANCODE_H){scene.train.riding=false;player.teleport(HX,HZ+8);}
                 if(sc==SDL_SCANCODE_E){
                     const auto target=interaction();
                     switch(target.action){
+                    case Action::WaitTrain:
+                        scene.train.wait(scene.train.stationAt(player.pos));
+                        break;
+                    case Action::Board:
+                        combat.holdTrigger(false);combat.aim(false);combat.cancelDraw();
+                        scene.train.car=player.pos.z>Rail::point(scene.train.stop*Rail::spacing).z?1:0;
+                        scene.train.riding=true;
+                        player.yaw=65;player.pitch=0;player.vy=0;player.grounded=false;
+                        player.pos=scene.train.passenger();
+                        break;
+                    case Action::Alight:
+                        player.pos=scene.train.exitPoint();
+                        scene.train.riding=false;
+                        player.grounded=true;player.vy=0;
+                        break;
                     case Action::Stand:
                         player.stand();
                         break;
@@ -328,7 +359,7 @@ class Game {
                     case Action::None:break;
                     }
                 }
-                if(e.key.scancode==SDL_SCANCODE_SPACE && player.grounded && !player.fly){player.vy=5.0f;player.grounded=false;}
+                if(e.key.scancode==SDL_SCANCODE_SPACE && !scene.train.riding && player.grounded && !player.fly){player.vy=5.0f;player.grounded=false;}
             }
             if(menu==Menu::Settings){
                 if(e.type==SDL_EVENT_MOUSE_BUTTON_DOWN&&e.button.button==SDL_BUTTON_LEFT){
@@ -343,6 +374,7 @@ class Game {
                 }
                 continue;
             }
+            if(scene.train.riding && !inventory.open && e.type==SDL_EVENT_MOUSE_BUTTON_DOWN)continue;
             if(e.type==SDL_EVENT_MOUSE_BUTTON_DOWN && e.button.button==SDL_BUTTON_LEFT &&
                locked && !inventory.open && inventory.flashlightEquipped()){
                 flashlightOn=!flashlightOn;
@@ -393,13 +425,15 @@ class Game {
         if(menu==Menu::Closed && !inventory.open && (chatting || SDL_GetTicks()<replyUntil))
             inventory.drawChat(chatting,chatInput,chatReply);
         if(menu==Menu::Closed && !inventory.open && !chatting){
-            drawFurnitureHint();
+            if(scene.train.riding || (!player.fly && scene.train.stationAt(player.pos)>=0))
+                inventory.furnitureHint(scene.train.status());
+            else drawFurnitureHint();
             if(const char* prompt=interaction().prompt)inventory.drawInteraction(prompt,watching);
         }
-        bool showRifle=menu==Menu::Closed&&!inventory.open&&inventory.rifleEquipped()&&scene.rifleCount>0;
-        bool showSword=menu==Menu::Closed&&!inventory.open&&inventory.swordEquipped()&&scene.swordCount>0;
-        bool showFlashlight=inventory.flashlightEquipped()&&menu==Menu::Closed&&!inventory.open;
-        bool beamOn=inventory.flashlightEquipped()&&flashlightOn;
+        bool showRifle=!scene.train.riding&&menu==Menu::Closed&&!inventory.open&&inventory.rifleEquipped()&&scene.rifleCount>0;
+        bool showSword=!scene.train.riding&&menu==Menu::Closed&&!inventory.open&&inventory.swordEquipped()&&scene.swordCount>0;
+        bool showFlashlight=!scene.train.riding&&inventory.flashlightEquipped()&&menu==Menu::Closed&&!inventory.open;
+        bool beamOn=!scene.train.riding&&inventory.flashlightEquipped()&&flashlightOn;
         bool grassTouching=!player.fly&&player.grounded&&std::abs(player.pos.y-eye-terrainHeight(player.pos.x,player.pos.z))<.23f;
         grassInteraction.update(player.pos,animationDt,grassTouching);
         scene.waterFX.step(player.pos,grassTouching,animationDt);
@@ -428,12 +462,15 @@ class Game {
         if(combat.updateAim(locked && !chatting && inventory.rifleEquipped(),dt)) shoot();
         updateDoor(dt);
         player.updateSeat(dt);
+        if(menu==Menu::Closed && !inventory.open && !chatting)scene.train.advance(animationDt);
+        scene.train.sync();
+        if(scene.train.riding)player.pos=scene.train.passenger();
         if(!renderer.streamWorld(player.pos,scene.permanentBlocks)){
             SDL_Log("Terrain upload failed: %s",SDL_GetError());
             running=false;
             return;
         }
-        player.move(dt,!chatting && menu==Menu::Closed && !inventory.open);
+        if(!scene.train.riding)player.move(dt,!chatting && menu==Menu::Closed && !inventory.open);
         scene.monsters.update(animationDt,player.pos);
         scene.school.update(player.pos,elapsed);
         updatePickup(wasPickingUp?animationDt:0.f);

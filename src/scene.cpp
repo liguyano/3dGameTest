@@ -115,6 +115,7 @@ void Scene::bake(){
     Farm::roadSigns();
     drawShrine();
     drawTown();
+    Rail::bake(train);
     drawCreekScenery();
     float cowX=-3.5f,cowZ=-5.5f;
     makeCow(cowX,cowZ);

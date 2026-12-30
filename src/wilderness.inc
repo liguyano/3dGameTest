@@ -33,7 +33,7 @@ void generate(int tx,int tz,std::vector<Rivers::Rock>& rocks){
             auto stream=Rivers::sample(Rivers::basin(x+.5f),int(z));
             float bank=.5f*(stream.edge(x+.5f)+Rivers::sample(Rivers::basin(x+.5f),int(z)+1).edge(x+.5f));
             bool shore=bank<1.45f;
-            bool reserved=TownRoute::clearance(x+.5f,z+.5f)<.9f;
+            bool reserved=Rail::clearance(x+.5f,z+.5f)<.9f||TownRoute::clearance(x+.5f,z+.5f)<.9f;
             bool field=!reserved&&plot.cultivated&&e<-1&&bank>5&&std::abs(h-plot.base)<.23f;
             float part=.125f;
             float slope=std::abs(h-heights[i+1][j])+std::abs(h-heights[i][j+1]);
@@ -107,7 +107,7 @@ void generate(int tx,int tz,std::vector<Rivers::Rock>& rocks){
     float forest=noise(left+16,top+16,48,137);
     for(int i=0;i<6;++i)for(int j=0;j<6;++j){
         float x=left+(i+.23f+.54f*rand01())*size/6,z=top+(j+.23f+.54f*rand01())*size/6;
-        if(TownRoute::clearance(x,z)<2.5f||outside(x,z)<2||Rivers::sample(Rivers::basin(x),int(z)).edge(x)<1.8f||(plot.cultivated&&plot.edge(x,z)<1.6f)||
+        if(Rail::clearance(x,z)<2.4f||TownRoute::clearance(x,z)<2.5f||outside(x,z)<2||Rivers::sample(Rivers::basin(x),int(z)).edge(x)<1.8f||(plot.cultivated&&plot.edge(x,z)<1.6f)||
            (x>=groundEast-2&&std::abs(z-trail(x))<3.6f))continue;
         float y=terrainHeight(x,z),roll=rand01();
         if(roll<.065f){
@@ -129,6 +129,7 @@ void generate(int tx,int tz,std::vector<Rivers::Rock>& rocks){
         }else if(roll>.9f)crown({x,y,z},.87f,.74f,{.37f,.52f,.14f},rng);
     }
     TownRoute::stream(tx,tz);
+    Rail::stream(tx,tz);
 }
 }
 

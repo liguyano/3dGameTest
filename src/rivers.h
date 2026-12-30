@@ -37,6 +37,12 @@ Section section(int id,float z){
             x=std::min(x,limit);
             side=std::min(side,limit);
         }
+        if(z>groundHalfExtent && z<2090){
+            float bank=Rail::axis(z)-13;
+            float blend=k*(1-Wild::smooth((z-2050)/40));
+            x-=std::max(0.f,x-bank)*blend;
+            side-=std::max(0.f,side-bank)*blend;
+        }
         level=-.13f+k*level;
     }
     return {x,side,w,1.65f+1.15f*n(19,93),level};
