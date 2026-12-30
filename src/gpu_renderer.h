@@ -1,21 +1,17 @@
 #pragma once
-// SDL_GPU / D3D12 renderer. Included after the scene's V and Vertex types.
+#include "combat.h"
+#include "livestock.h"
+#include "grass_interaction.h"
 #include <SDL3/SDL_gpu.h>
 #include <SDL3/SDL_loadso.h>
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
 #include <d3dcompiler.h>
+#include <map>
 #include <cstddef>
 #include <cstring>
 
-// Bottom centres shared by the GLB instances and the fragment shader.
-constexpr V houseLamps[]={
-    {-2.22f,1.78f,5.64f},{2.22f,1.78f,5.64f},
-    {-2.85f,2.06f,-.65f},{-2.82f,2.06f,2.62f},{1.85f,2.06f,-1.55f},
-    {-.05f,2.06f,3.42f},{-2.07f,5.06f,2.26f},{-2.68f,5.06f,-1.44f}
-};
-static_assert(sizeof(houseLamps)/sizeof(V)==8);
 static const char* shaderSource=R"HLSL(
 cbuffer Camera : register(b0, space1) {
     float4 eyePosition; // xyz camera, w selects the TV episode
@@ -26,13 +22,18 @@ cbuffer Camera : register(b0, space1) {
     float4 animal; // x,z,yaw, enabled
     float4 joint; // local pivot x,y,z, swing angle
     float4 weapon; // attack phase, attack type, door angle, TV seconds (-1 off)
-    float4 zombie; // x,z,yaw,gait
+    float4 reservedPose;
     float4 rifle; // cosmetic animation, reload animation, flash, environment time
     float4 playerShadow; // world x, world z, yaw radians, feet world height
-    float4 playerShadowMotion; // player gait, zombie lean X, twist, lean Z
+    float4 playerShadowMotion; // player gait
     float4 cow; // world x, world z, yaw, gait
     float4 grassContacts[8]; // x,z,terrain height, remaining pressure
+    float4 mobs[30];
+    float4 spray[8];
+    float4 koi[96]; // two vectors per swimming fish
     float4 propAxes[40]; // gun, held magazine and eight world instances
+    float4 arrowPose[48];
+    float4 furnishings[16];
 };
 cbuffer ShadowMatrices : register(b1, space1) {
     float4 shadowCenter;
@@ -48,17 +49,20 @@ SamplerState flashlightShadowSampler : register(s1, space2);
 cbuffer Lighting : register(b0, space3) {
     float4 houseOrigin; // w = game day fraction
     float4 viewer; // w = animation seconds
-    float4 lamps[8]; // local centre and strength
+    float4 lamps[11]; // local centre and strength
     float4 sunDirection; // world-space direction toward the sun
-    float4 lampBlockCount[8];
-    float4 lampBlockMin[192];
-    float4 lampBlockMax[192];
+    float4 lampBlockCount[11];
+    float4 lampBlockMin[264];
+    float4 lampBlockMax[264];
     float4 flashlightDirection; // world-space beam direction and enabled flag
     float4 flashlightShadowCenter;
     float4 flashlightShadowRight;
     float4 flashlightShadowUp;
     float4 flashlightShadowForward;
+    float4 ripples[8];
+    float4 riverRocks[12];
     float4 flashlightShadowParams; // projection scale, depth coefficients, texel size
+    float4 townOrigin;
 };
 struct VSInput { float3 pos:TEXCOORD0; float3 normal:TEXCOORD1; float3 color:TEXCOORD2; float part:TEXCOORD3; };
 struct VSOutput { float4 pos:SV_Position; float3 normal:TEXCOORD0; float3 color:TEXCOORD1; float alpha:TEXCOORD2; float3 surface:TEXCOORD3; float4 shadowPos:TEXCOORD4; nointerpolation int material:TEXCOORD5; };
@@ -69,13 +73,38 @@ float3 rotateHit(float3 v,float3 axis,float sine,float cosine){
     return v*cosine+cross(axis,v)*sine+axis*dot(axis,v)*(1-cosine);
 }
 VSOutput VSMain(VSInput i,uint instance:SV_InstanceID) {
-    VSOutput o;
+    VSOutput o=(VSOutput)0;
     o.alpha=1;
     o.surface=float3(0,0,0);
     o.material=-1;
     o.shadowPos=float4(0,0,1,1);
     float3 worldPos=i.pos;
     float3 normal=i.normal;
+    if(i.part<=-9){
+        float draw=reservedPose.x;
+        float3 q=i.pos;
+        float limb=saturate(abs(q.y)/.52);
+        if(i.part==-11){
+            // Nock follows the string while the shaft rests beside the grip.
+            q.z-=.15+.41*draw;
+            q.x-=.023;
+        }else if(i.part==-10){
+            q.z-=lerp(.41,.12,limb)*draw;
+            q.x-=.023*(1-limb);
+            q.y*=1-.115*draw;
+        }else{
+            q.z-=.12*limb*limb*draw;
+            q.y*=1-.115*limb*draw;
+        }
+        float tilt=.52-.26*draw;
+        float c=cos(tilt),s=sin(tilt);
+        q.xy=float2(c*q.x+s*q.y,c*q.y-s*q.x);
+        q+=lerp(float3(.32,-.19,.89),float3(.115,-.098,.83),draw);
+        o.pos=float4(q.x*projection.x,q.y*projection.y,q.z*projection.z+projection.w,q.z);
+        o.normal=float3(0,0,0);
+        o.color=i.color*(.72+.28*abs(i.normal.x));
+        return o;
+    }
     if(i.part==-8){
         // Interpolate an unnormalised camera ray over a full-screen triangle.
         o.pos=float4(i.pos.xy,1,1);
@@ -187,44 +216,96 @@ VSOutput VSMain(VSInput i,uint instance:SV_InstanceID) {
         float s=sin(playerShadow.z),c=cos(playerShadow.z);
         worldPos=float3(playerShadow.x+c*q.x+s*q.z,playerShadow.w+q.y,playerShadow.y-s*q.x+c*q.z);
         normal=float3(c*normal.x+s*normal.z,normal.y,-s*normal.x+c*normal.z);
+    }else if(i.part>=200){
+        float4 furniture=furnishings[int(i.part)-200];
+        if(furniture.w<0){o.pos=float4(0,0,-1,1);return o;}
+        float a=furniture.w*1.57079633;
+        float c=cos(a),s=sin(a);
+        worldPos=furniture.xyz+float3(c*i.pos.x+s*i.pos.z,i.pos.y,c*i.pos.z-s*i.pos.x);
+        normal=float3(c*normal.x+s*normal.z,normal.y,c*normal.z-s*normal.x);
+    }else if(i.part>=100){
+        int slot=int((i.part-100)*.125);
+        int limb=int(i.part-100)-8*slot;
+        float4 root=mobs[slot*3],motion=mobs[slot*3+1],impact=mobs[slot*3+2];
+        if(impact.w<.5){o.pos=float4(0,0,-1,1);return o;}
+        float kind=motion.x,age=motion.w;
+        float drop=smoothstep(0,.66,age);
+        float gait=motion.y*(1-drop);
+        float recoil=smoothstep(0,.062,impact.z)*(1-smoothstep(.062,.36,impact.z));
+        float3 q=i.pos;
+        float s,c;
+        if(kind==1){
+            float stretch=.1*gait-.19*recoil-.86*smoothstep(.05,.44,age);
+            q.y*=1+stretch;q.xz*=1-.45*stretch;
+        }else if(kind==2&&limb>=3){
+            float side=limb==3?-1:1;
+            float3 pivot=float3(side*.2,.38,0);
+            q-=pivot;
+            sincos(side*(.67*gait+1.24*drop),s,c);
+            q.xy=float2(c*q.x-s*q.y,s*q.x+c*q.y);
+            normal.xy=float2(c*normal.x-s*normal.y,s*normal.x+c*normal.y);
+            q+=pivot;
+        }else if(limb!=0){
+            float3 pivot=float3(0,limb<=2?.83:1.48,0);
+            float angle=(limb==1||limb==4?1:-1)*gait*(limb<=2?.43:.23);
+            if(limb>=3)angle+=.65*recoil+.68*drop;
+            q-=pivot;sincos(angle,s,c);
+            q.yz=float2(c*q.y-s*q.z,s*q.y+c*q.z);
+            normal.yz=float2(c*normal.y-s*normal.z,s*normal.y+c*normal.z);
+            q+=pivot;
+        }
+        sincos(root.w,s,c);
+        q.xz=float2(c*q.x+s*q.z,-s*q.x+c*q.z);
+        normal.xz=float2(c*normal.x+s*normal.z,-s*normal.x+c*normal.z);
+        float3 axis=float3(impact.y,0,-impact.x);
+        bool upright=kind==0||kind==3;
+        float fall=smoothstep(0,1,age*(kind==3?1.12:1.58));
+        float lean=upright&&limb!=1&&limb!=2?.31*recoil:0;
+        if(lean>0){
+            sincos(lean,s,c);q.y-=.86;q=rotateHit(q,axis,s,c);q.y+=.86;
+            normal=rotateHit(normal,axis,s,c);
+        }
+        float tilt=upright?1.57*fall:(kind==2?.82*drop:0);
+        if(tilt>0){
+            sincos(tilt,s,c);q=rotateHit(q,axis,s,c);normal=rotateHit(normal,axis,s,c);
+            q.y+=s*(kind==3?.4:.26);
+        }
+        q.xz+=impact.xy*(.13*recoil+.23*drop);
+        q.y+=motion.z*(1-drop)+.04*abs(gait);
+        worldPos=root.xyz+q*(1-smoothstep(2.7,3.5,age));
     }else if(i.part>19.5){
         float s=sin(weapon.z),c=cos(weapon.z);
         worldPos=float3(9.05+c*i.pos.x+s*i.pos.z,.12+i.pos.y,-2.20-s*i.pos.x+c*i.pos.z);
         normal=float3(c*normal.x+s*normal.z,normal.y,-s*normal.x+c*normal.z);
+    }else if(i.part==18.f){
+        float3 tip=arrowPose[instance*2].xyz;
+        float3 axis=normalize(arrowPose[instance*2+1].xyz);
+        float3 right=normalize(cross(abs(axis.y)>.99?float3(1,0,0):float3(0,1,0),axis));
+        float3 up=cross(axis,right);
+        worldPos=tip+right*i.pos.x+up*i.pos.y+axis*(i.pos.z-.72);
+        normal=right*i.normal.x+up*i.normal.y+axis*i.normal.z;
+    }else if(i.part==17.f){
+        float4 pose=koi[2*instance], swim=koi[2*instance+1];
+        float3 q=i.pos;
+        float wave=sin(swim.y+q.z*8);
+        float bend=saturate((.07-q.z)*3);
+        q.x+=wave*.085*bend*bend;
+        float s=sin(pose.w),c=cos(pose.w);
+        worldPos=pose.xyz+float3(c*q.x+s*q.z,q.y,c*q.z-s*q.x)*swim.x;
+        normal=float3(c*normal.x+s*normal.z,normal.y,c*normal.z-s*normal.x);
+        if(swim.z<.34)i.color*=float3(1,.69,.28);
+        else if(swim.z>.76 && i.color.g<.4)i.color*=float3(.17,.33,.48);
+    }else if(i.part==16.f){
+        float4 source=spray[instance];
+        float t=source.w;
+        float altitude=t*(i.color.y-4.905*t);
+        if(altitude<=0){o.pos=float4(0,0,-1,1);return o;}
+        worldPos=source.xyz+i.pos+float3(i.color.x*t,altitude,i.color.z*t);
+        i.color=float3(.78,.95,1);
     }else if(i.part==15.f){
         float sn=sin(cow.z),cs=cos(cow.z);
         worldPos=float3(cow.x+cs*i.pos.x+sn*i.pos.z,i.pos.y,cow.y-sn*i.pos.x+cs*i.pos.z);
         normal=float3(cs*normal.x+sn*normal.z,normal.y,-sn*normal.x+cs*normal.z);
-    }else if(i.part>9.5){
-        float3 q=i.pos;
-        float3 pivot=float3(0,0,0);
-        float angle=0;
-        if(i.part==11||i.part==12){
-            pivot=float3(i.part==11?-.13:.13,.86,0);
-            angle=(i.part==11?1:-1)*zombie.w*.43;
-        }else if(i.part==13||i.part==14){
-            pivot=float3(i.part==13?-.34:.34,1.48,0);
-            angle=(i.part==13?-1:1)*zombie.w*.13;
-            angle+=(i.part==13?1.35:.85)*length(playerShadowMotion.yw);
-        }
-        float s=sin(angle),c=cos(angle);
-        float3 v=q-pivot;
-        q=pivot+float3(v.x,c*v.y-s*v.z,s*v.y+c*v.z);
-        normal=float3(normal.x,c*normal.y-s*normal.z,s*normal.y+c*normal.z);
-        s=sin(zombie.z);c=cos(zombie.z);
-        worldPos=float3(zombie.x+c*q.x+s*q.z,q.y+.045*abs(zombie.w),zombie.y-s*q.x+c*q.z);
-        normal=float3(c*normal.x+s*normal.z,normal.y,-s*normal.x+c*normal.z);
-        // Rigid upper-body rotation around the hips, in the impact direction.
-        // The same pose runs in the colour, sun and flashlight passes.
-        float3 impulse=playerShadowMotion.yzw;
-        float amount=length(impulse);
-        if(i.part!=11 && i.part!=12 && amount>.0001){
-            float3 axis=float3(impulse.z,impulse.y,-impulse.x)/amount;
-            float3 hips=float3(zombie.x,.86,zombie.y);
-            sincos(amount,s,c);
-            worldPos=hips+rotateHit(worldPos-hips,axis,s,c);
-            normal=rotateHit(normal,axis,s,c);
-        }
     }else if(i.part>0.5){
         float3 q=i.pos-float3(6.5,0,3.5);
         float3 pivot=float3(i.part<2.5?-.34:.34,.73,(i.part==1||i.part==3)?-.53:.53);
@@ -255,18 +336,20 @@ VSOutput VSMain(VSInput i,uint instance:SV_InstanceID) {
                        dot(shadowRel,shadowForward.xyz)*shadowParams.y+.5,1);
     o.normal=normal;
     o.color=i.color;
+    if(i.part>=100 && i.part<200){
+        float age=mobs[int((i.part-100)*.125)*3+2].z;
+        o.color=lerp(o.color,float3(1,.54,.22),.65*(1-smoothstep(0,.145,age)));
+    }
     if(i.part==.1875)o.material=-7;
     if(i.part==.20)o.material=-8;
+    if(i.part==.21)o.material=-9;
     if(i.part==.45){
         o.material=-4-int(eyePosition.w);
         o.color.z=weapon.w;
         if(weapon.w<0)o.pos=float4(0,0,-1,1);
     }
     if(i.part==7.f){
-        float wave=sin(i.pos.z*3.4-i.pos.x*1.2-rifle.w*2.7);
-        float ripple=sin(i.pos.z*6.1+i.pos.x*2.3-rifle.w*4.0);
-        float shine=pow(saturate(wave*.5+.5),6.0)*(.5+.5*ripple);
-        o.color=saturate(i.color+float3(.20,.29,.30)*shine);
+        o.material=-10; // depth and horizontal current in vertex colour
     }
     return o;
 }
@@ -276,7 +359,10 @@ float roomLight(float3 p,float3 l){
     if(p.y>3.02){
         if(p.z<.08 && p.x>-.89)amount=.15;
         if((p.z>.08)!=(l.z>.08))amount=.05;
-        if(p.x>.64 && p.z>-1.34)amount=.08;
+        bool bath=p.x>.64 && p.z>-1.34 && (p.x<2.8 || p.z>2.2);
+        bool bathLamp=l.x>.64 && l.z>-1.34 && (l.x<2.8 || l.z>2.2);
+        if(bath || bathLamp)amount=bath==bathLamp ? 1 : .035;
+        else if(p.x>-.89 && l.x>-.89)amount=1;
     }else{
         if((p.z>.87)!=(l.z>.87) && p.x>.85)amount=.38;
         if((p.x<-1.31 && p.z>1)!=(l.x<-1.31 && l.z>1))amount=.04;
@@ -498,6 +584,95 @@ float4 PSMain(VSOutput i):SV_Target0 {
     [branch] if(i.material==-5)return float4(friendshipShow(i.color.xy,i.color.z),1);
     [branch] if(i.material==-4)return float4(pelicanShow(i.color.xy,i.color.z),1);
     if(i.material==-3)return float4(skyRadiance(i.surface,i.normal,sunDirection.xyz),1);
+    [branch] if(i.material==-10){
+        float depth=max(0,i.color.x);
+        float2 flow=i.color.yz;
+        float speed=length(flow);
+        float time=viewer.w;
+        float2 p=i.surface.xz;
+        float range=length(viewer.xyz-i.surface);
+        float footprint=max(length(terrainDx),length(terrainDy));
+        // Two overlapping phases advect ripples without stretching at bends.
+        float a=frac(time*.29),b=frac(a+.5);
+        float2 u=p-flow*a*3.45,v=p-flow*b*3.45;
+        float3 current=lerp(terrainNoise(u*2.6),terrainNoise(v*2.6),abs(2*a-1));
+        float3 swell=terrainNoise(p*1.14+time*float2(.21,-.37));
+        float3 small=terrainNoise(p*8.3+time*float2(-.7,.49));
+        float2 slope=(.05*swell.yz+.073*current.yz*(.45+speed)
+                     +.033*small.yz*(1-smoothstep(.018,.11,footprint)));
+        // Long, broken filaments ride the current. Cross-fading two advected
+        // samples avoids discontinuities when the local flow map resets.
+        float2 tangent=flow/max(.001,speed);
+        float2 across=float2(tangent.y,-tangent.x);
+        float detail=1-smoothstep(.035,.16,footprint);
+        float froth=0;
+        [branch] if(detail>0){
+            float mixPhase=abs(2*a-1);
+            float contrast=rsqrt(mixPhase*mixPhase+(1-mixPhase)*(1-mixPhase));
+            float streak=lerp(terrainNoise(u*4.2).x,terrainNoise(v*4.2).x,mixPhase);
+            float sideA=lerp(terrainNoise((u+.14*tangent)*4.2).x,terrainNoise((v+.14*tangent)*4.2).x,mixPhase);
+            float sideB=lerp(terrainNoise((u-.14*tangent)*4.2).x,terrainNoise((v-.14*tangent)*4.2).x,mixPhase);
+            float fine=lerp(terrainNoise(u*14).x,terrainNoise(v*14).x,mixPhase);
+            float strand=((streak+sideA+sideB)*.333+.16*fine)*contrast;
+            float rapid=saturate(.27+speed+(.43-depth)*.62);
+            froth=detail*rapid*(.54*smoothstep(.14,.31,strand)+
+                  .68*smoothstep(.32,.51,fine*contrast)*smoothstep(-.14,.23,current.x));
+        }
+        [branch] if(range<22){
+            [loop] for(int k=0;k<12;++k){
+                float4 rock=riverRocks[k];
+                if(rock.w==0)continue;
+                float2 d=p-rock.xy;
+                if(dot(d,d)>5)continue;
+                float along=dot(d,tangent);
+                float width=rock.z*.85+.31*max(0,along);
+                float lateral=abs(dot(d,across)+.1*current.x);
+                float fringe=abs(lateral-width);
+                float wake=(1-smoothstep(.015,.18,fringe))*smoothstep(-.3,.08,along)
+                          *(1-smoothstep(.16,1.72,along));
+                float rim=1-smoothstep(.01,.16,abs(length(d)-.86*rock.z));
+                float crest=max(rim,wake)*(.68+.31*sin(17*along-7*time+current.x*4));
+                crest*=smoothstep(.003,.011,rock.w);
+                slope+=.17*crest*d/max(.015,length(d));
+                froth+=crest*saturate(.68+small.x+.4*speed);
+            }
+        }
+        [branch] if(range<65){
+            [loop] for(int j=0;j<8;++j){
+                float4 ring=ripples[j];
+                float age=ring.w;
+                if(age>=1.65||abs(ring.y-i.surface.y)>.6)continue;
+                float2 d=p-ring.xz-flow*age*.48;
+                float dist=length(d);
+                float front=dist-(.06+1.8*age-.3*age*age);
+                float fade=(1-smoothstep(.16,1.65,age))*smoothstep(0,.06,age);
+                float band=fade*(1-smoothstep(.02,.31,abs(front+.08)));
+                slope+=.24*band*sin(36*front)*d/max(.015,dist);
+                float crest=1-smoothstep(.003,.048,abs(front+.044*small.x+.033*swell.x));
+                froth+=fade*crest*saturate(.47+.79*current.x+.31*small.x);
+            }
+        }
+        float3 normal=normalize(float3(slope.x,1,slope.y));
+        float3 eye=normalize(viewer.xyz-i.surface);
+        float3 ray=reflect(-eye,normal);
+        float3 sun=normalize(sunDirection.xyz);
+        float day=smoothstep(-.16,.16,sun.y);
+        float facing=saturate(dot(normal,eye));
+        float fresnel=.045+.87*pow(1-facing,4);
+        float3 horizon=lerp(float3(.1,.15,.245),float3(.82,.91,.995),day);
+        float3 sky=lerp(horizon,lerp(float3(.024,.042,.109),float3(.18,.49,.83),day),saturate(ray.y*1.45));
+        float tintDepth=smoothstep(.02,.9,depth+.045*current.x+.085*swell.x);
+        float3 water=lerp(float3(.18,.49,.42),float3(.028,.265,.32),tintDepth);
+        float shade=fmod(sunDirection.w,2.0)>.5?1:sampleSunShadow(i.shadowPos,normal,sun);
+        float sparkle=pow(saturate(dot(ray,sun)),230)*shade*smoothstep(.015,.22,sun.y);
+        float3 result=lerp(water*(.13+day*(.44+.44*shade)),sky,fresnel);
+        result+=sparkle*float3(1,.91,.69);
+        float wash=1-smoothstep(.025,.19,depth+.064*current.x);
+        float foam=saturate(froth+wash*smoothstep(.04,.37,current.x+.38*small.x)*(.3+.66*speed));
+        result=lerp(result,float3(.86,.97,.95)*(.18+.82*day),foam);
+        result=lerp(result,horizon,smoothstep(57,124,range));
+        return float4(result,saturate(.35+.39*tintDepth+.46*fresnel+foam));
+    }
     if(i.alpha<.99)return float4(i.color,i.alpha);
     if(dot(i.normal,i.normal)<0.001)return float4(i.color,1);
     float3 light=normalize(sunDirection.xyz);
@@ -517,7 +692,7 @@ float4 PSMain(VSOutput i):SV_Target0 {
         float3 variation=lerp(float3(.10,.085,.065),float3(.23,.32,.105),grass);
         albedo=saturate(i.color+terrainVariation*variation);
     }
-    [branch] if(i.material==-7 || i.material==-8){
+    [branch] if(i.material==-7 || i.material==-8 || i.material==-9){
         float2 f=i.surface.xz;
         float pixel=max(length(terrainDx),length(terrainDy));
         float patch=terrainNoise(f*.65).x;
@@ -528,11 +703,48 @@ float4 PSMain(VSOutput i):SV_Target0 {
             float ridge=-cos(row)*(1-smoothstep(.10,.29,pixel));
             albedo*=1+.23*ridge+.29*patch+.37*grit+.44*fine;
         }else{
-            float track=abs(abs(f.y-4+.023*patch)-.59);
+            float lateral=i.material==-9?i.color.z:f.y-4;
+            float track=abs(abs(lateral+.023*patch)-.59);
+            if(i.material==-9){
+                float shoulder=smoothstep(1.04,1.47,abs(lateral)+.16*patch+.055*grit);
+                albedo=lerp(float3(.61,.535,.415),float3(i.color.xy,.18),shoulder);
+            }
             albedo*=1-.18*(1-smoothstep(.06,.17,track))+.13*patch+.16*grit+.21*fine;
         }
     }
     float3 daylight=albedo*(skyFill+0.72*sunDiffuse)*sunTint;
+    // Town::street has three lamps ten metres apart. Evaluate the nearest
+    // pool and storefront only, with a smooth cutoff before the next bay.
+    float3 streetPos=i.surface-townOrigin.xyz;
+    float xTown=abs(streetPos.x);
+    [branch] if(xTown<9.1 && streetPos.z>6 && streetPos.z<37 && streetPos.y<4.5 && streetPos.y>=0){
+        float lampZ=11+10*clamp(round((streetPos.z-11)*.1),0,2);
+        float3 toLamp=float3(1.6,4.42,lampZ)-streetPos;
+        float pool=1-smoothstep(.6,5,length(toLamp.xz));
+        pool*=saturate(toLamp.y)*(.23+.77*saturate(dot(normalWS,normalize(toLamp))));
+        daylight+=albedo*float3(1,.84,.58)*pool*(1-day)*.86;
+        float bay=clamp(round((streetPos.z-15)/9),0,2);
+        float along=abs(streetPos.z-(15+9*bay));
+        if(streetPos.x<0 || bay!=1){
+            float window=(1-smoothstep(2.65,3.4,along))*(1-smoothstep(2.84,3.15,streetPos.y));
+            float interior=smoothstep(3.55,4,xTown)*(1-smoothstep(8.9,9.1,xTown));
+            float spill=smoothstep(.3,3.8,xTown)*(1-interior)*(1-smoothstep(3.5,4,xTown));
+            float3 tint=(streetPos.x<0 && bay<2)?float3(.86,.95,1):float3(1,.79,.53);
+            daylight+=albedo*tint*window*(.56*interior+.43*spill*(1-day));
+        }
+    }
+    // Warm ceiling fixtures along the apartment galleries and in the open studios.
+    [branch] if(streetPos.x>13 && streetPos.x<45 && streetPos.y>=0 && streetPos.y<8.4){
+        float dz=abs(streetPos.z-24);
+        bool south=streetPos.z>24;
+        float blockX=south?(streetPos.x<29?21:38):22;
+        float u=(streetPos.x-blockX)*(south?-1:1);
+        if(abs(u)<6.36 && streetPos.y<(blockX==21?5.6:8.4)){
+            float porch=smoothstep(4.5,7.4,dz)*(1-smoothstep(7.7,8,dz));
+            float studio=(u>2.1 && streetPos.y<2.8)?smoothstep(7.5,8,dz)*(1-smoothstep(13,13.3,dz)):0;
+            daylight+=albedo*float3(1,.86,.65)*(.46*studio+(.18+.22*(1-day))*porch);
+        }
+    }
     float3 flashlightContribution=0;
     float3 p=i.surface-houseOrigin.xyz;
     // Fade the whole beam on sunlit outdoor surfaces, keeping shade and interiors lit.
@@ -563,7 +775,11 @@ float4 PSMain(VSOutput i):SV_Target0 {
         }
     }
     if(i.material==-1 || abs(p.x)>4.81 || p.z< -4.81 || p.z>6.56 || p.y>6.12)
-        return float4(saturate(daylight+flashlightContribution),1);
+    {
+        float haze=i.material==-1?0:smoothstep(57,124,length(i.surface-viewer.xyz));
+        float3 mist=lerp(float3(.10,.15,.245),float3(.82,.91,.995),smoothstep(-.16,.16,light.y));
+        return float4(lerp(saturate(daylight+flashlightContribution),mist,haze),1);
+    }
 
     float3 n=normalize(i.normal);
     float diffuse=saturate(dot(n,light))*shadow*sunPower;
@@ -571,7 +787,7 @@ float4 PSMain(VSOutput i):SV_Target0 {
     float rayLength=max(length(viewRay),.001);
     viewRay/=rayLength;
     float illumination=0, haze=0;
-    [loop] for(int k=0;k<8;k++){
+    [loop] for(int k=0;k<11;k++){
         float3 l=lamps[k].xyz;
         float3 d=l-p;
         float d2=dot(d,d);
@@ -729,7 +945,7 @@ class GpuRenderer {
         if(depth)SDL_ReleaseGPUTexture(device,depth);
         depth=next;depthWidth=w;depthHeight=h;return true;
     }
-public:
+#include "terrain_stream.inc"
     bool sunShadows=true, grassTexture=true;
     GpuRenderer()=default;
     GpuRenderer(const GpuRenderer&)=delete;
@@ -743,6 +959,8 @@ public:
         if(flashlightShadowMapTexture)SDL_ReleaseGPUTexture(device,flashlightShadowMapTexture);
         if(shadowSamplerObject)SDL_ReleaseGPUSampler(device,shadowSamplerObject);
         if(shadowPipeline)SDL_ReleaseGPUGraphicsPipeline(device,shadowPipeline);
+        for(auto& entry:tiles)if(entry.second.buffer)SDL_ReleaseGPUBuffer(device,entry.second.buffer);
+        tiles.clear();
         if(vertices)SDL_ReleaseGPUBuffer(device,vertices);
         if(uiBuffer)SDL_ReleaseGPUBuffer(device,uiBuffer);
         if(uiTransfer)SDL_ReleaseGPUTransferBuffer(device,uiTransfer);
@@ -879,7 +1097,34 @@ public:
         bulletHoleVertexCount=Uint32(mesh.size());
         return true;
     }
-    bool render(V pos,float yaw,float pitch,float playerGait,bool wire,Uint32 groundCount,Uint32 staticCount,Uint32 doorCount,bool open,Uint32 sheepStart,Uint32 sheepCount,Uint32 playerShadowStart,Uint32 playerShadowCount,const Uint32* legStart,const Uint32* legCount,float sheepX,float sheepZ,float sheepYaw,float gait,const std::vector<Vertex>& ui,Uint32 swordStart,Uint32 swordCount,float swingPhase,int attackType,float zx,float zz,float zy,float zg,V zombieRecoil,float cowX,float cowZ,float cowYaw,float cowGait,bool flashlightOn,Uint32 flashlightStart,Uint32 flashlightCount,Uint32 rifleStart,Uint32 rifleCount,Uint32 flashStart,Uint32 flashCount,float kick,float reloadPose,const MagazineEffects& magazines,float tvTime,int episode,float waterTime,float dayPhase,const GrassContact* contacts){
+    struct Frame {
+        V pos;
+        float yaw,pitch,playerGait;
+        bool seated,wire;
+        const Livestock& animals;
+        const Combat::View& weapon;
+        bool showSword,showRifle,showFlashlight,beamOn,showBow;
+        float tvTime;
+        int episode;
+        float elapsed,dayPhase;
+        const GrassContact* contacts;
+    };
+
+    bool render(const Scene& scene,const Frame& frame,const std::vector<Vertex>& ui){
+        const V pos=frame.pos;
+        const float yaw=frame.yaw,pitch=frame.pitch,playerGait=frame.playerGait;
+        const auto& sheep=frame.animals.sheep();
+        const auto& cow=frame.animals.cow();
+        const auto& weapon=frame.weapon;
+        const Uint32 playerShadowCount=frame.seated ? 0 : scene.playerShadowCount;
+        const Uint32 swordCount=frame.showSword ? scene.swordCount : 0;
+        const Uint32 rifleCount=frame.showRifle ? scene.rifleCount : 0;
+        const Uint32 flashCount=rifleCount && weapon.shotEffect>.098f ? scene.flashCount : 0;
+        const Uint32 flashlightCount=frame.showFlashlight ? scene.flashlightCount : 0;
+        const float swingPhase=weapon.swingTime/weapon.swingDuration;
+        const float kick=std::pow(weapon.shotEffect/.14f,2.f)*(1.f-.43f*weapon.aimZoom);
+        const float reloadPose=weapon.reloadTime>0 ? 1.f-weapon.reloadTime/MagazineEffects::duration : 0.f;
+
         auto* cmd=SDL_AcquireGPUCommandBuffer(device);
         if(!cmd)return false;
         SDL_GPUTexture* back=nullptr;Uint32 w=0,h=0;
@@ -902,29 +1147,61 @@ public:
         float a=yaw*pi/180.f,b=pitch*pi/180.f;
         float sy=std::sin(a),cy=std::cos(a),sp=std::sin(b),cp=std::cos(b);
         constexpr float n=.1f,f=150.f;
-        float scale=1/std::tan(60.f*pi/360.f);
-        float camera[52+grassContactCount*4+160]={pos.x,pos.y,pos.z,float(episode),cy,0,sy,0,
+        float scale=1/std::tan((60.f-21.f*weapon.aimZoom)*pi/360.f);
+        static_assert(FishSchool::capacity==48);
+        constexpr int cameraFloats=52+grassContactCount*4+120+32+8*FishSchool::capacity+160+8*Combat::arrowLimit+4*Furniture::capacity;
+        float camera[cameraFloats]={pos.x,pos.y,pos.z,float(frame.episode),cy,0,sy,0,
             -sy*sp,cp,cy*sp,0,sy*cp,sp,-cy*cp,0,
-            scale*float(h)/float(w),scale,f/(f-n),-n*f/(f-n),sheepX,sheepZ,sheepYaw,1,0,0,0,gait,swingPhase,float(attackType),doorAngle,tvTime,zx,zz,zy,zg,kick,reloadPose,flashCount?1.f:0.f,waterTime};
+            scale*float(h)/float(w),scale,f/(f-n),-n*f/(f-n),sheep.x,sheep.z,sheep.yaw,1,0,0,0,sheep.gait,swingPhase,float(weapon.attackType),doorAngle,frame.tvTime,0,0,0,0,kick,reloadPose,flashCount?1.f:0.f,frame.elapsed};
         camera[40]=pos.x;camera[41]=pos.z;camera[42]=yaw*pi/180.f;camera[43]=pos.y-1.65f;
-        camera[44]=playerGait;camera[45]=zombieRecoil.x;camera[46]=zombieRecoil.y;camera[47]=zombieRecoil.z;
-        camera[48]=cowX;camera[49]=cowZ;camera[50]=cowYaw;camera[51]=cowGait;
+        camera[44]=playerGait;
+        static_assert(Monsters::count==10);
+        scene.monsters.pack(camera+52+grassContactCount*4);
+        camera[48]=cow.x;camera[49]=cow.z;camera[50]=cow.yaw;camera[51]=cow.gait;
         static_assert(grassContactCount==8,"HLSL and camera contact counts must match");
         for(int i=0;i<grassContactCount;++i){
-            camera[52+i*4]=contacts[i].x;
-            camera[53+i*4]=contacts[i].z;
-            camera[54+i*4]=contacts[i].y;
-            camera[55+i*4]=contacts[i].strength;
+            camera[52+i*4]=frame.contacts[i].x;
+            camera[53+i*4]=frame.contacts[i].z;
+            camera[54+i*4]=frame.contacts[i].y;
+            camera[55+i*4]=frame.contacts[i].strength;
         }
-        float* axes=camera+52+grassContactCount*4;
-        MagazineEffects::gun(reloadPose,kick).pack(axes);
-        MagazineEffects::held(reloadPose,kick).pack(axes+16);
-        for(size_t i=0;i<magazines.drops.size();++i)
-            magazines.drops[i].pose.pack(axes+32+i*16);
+        float* spray=camera+52+grassContactCount*4+120;
+        for(int i=0;i<8;++i){
+            const auto& ring=scene.waterFX.rings[i];
+            spray[4*i]=ring.p.x;spray[4*i+1]=ring.p.y;spray[4*i+2]=ring.p.z;spray[4*i+3]=ring.age;
+        }
+        float* koi=spray+32;
+        for(Uint32 i=0;i<scene.school.count;++i){
+            const auto& fish=scene.school.fish[i];
+            float* dst=koi+8*i;
+            dst[0]=fish.position.x;dst[1]=fish.position.y;dst[2]=fish.position.z;
+            dst[3]=fish.heading;dst[4]=fish.scale;dst[5]=fish.tail;dst[6]=fish.pattern;
+        }
+        static_assert(Combat::arrowLimit==24);
+        static_assert(Furniture::capacity==16);
+        scene.furniture.pack(camera+cameraFloats-4*Furniture::capacity);
+        camera[32]=weapon.draw;
+        float* axes=koi+8*FishSchool::capacity;
+        Uint32 flyingCount=0;
+        for(const auto& arrow:weapon.arrows){
+            const V p=arrow.tip,v=arrow.velocity;
+            if(!arrow.stuck && arrow.age<.09f && std::hypot(p.x-pos.x,p.y-pos.y,p.z-pos.z)<.85f)continue;
+            float* dst=axes+160+8*flyingCount++;
+            dst[0]=p.x;dst[1]=p.y;dst[2]=p.z;
+            dst[4]=v.x;dst[5]=v.y;dst[6]=v.z;
+        }
+        auto gun=MagazineEffects::gun(reloadPose,kick);
+        auto mag=MagazineEffects::held(reloadPose,kick);
+        V aimOffset{-.18f*weapon.aimZoom,.045f*weapon.aimZoom,.11f*weapon.aimZoom};
+        gun.origin=plus(gun.origin,aimOffset);
+        mag.origin=plus(mag.origin,aimOffset);
+        gun.pack(axes);mag.pack(axes+16);
+        for(size_t i=0;i<scene.magazines.drops.size();++i)
+            scene.magazines.drops[i].pose.pack(axes+32+i*16);
         // Build a directional-light view centred on the playable outdoor area.
-        const float solarAngle=2.f*pi*dayPhase-pi*.5f;
+        const float solarAngle=2.f*pi*frame.dayPhase-pi*.5f;
         const float solarElevation=std::sin(solarAngle);
-        const float solarAzimuth=2.f*pi*(dayPhase-.25f);
+        const float solarAzimuth=2.f*pi*(frame.dayPhase-.25f);
         const float horizontalSun=std::cos(solarAngle);
         V sun{horizontalSun*std::cos(solarAzimuth),solarElevation,-horizontalSun*std::sin(solarAzimuth)};
         const float daylightAmount=std::clamp((sun.y+.10f)/.30f,0.f,1.f);
@@ -948,13 +1225,15 @@ public:
         float upLength=std::sqrt(lightUp.x*lightUp.x+lightUp.y*lightUp.y+lightUp.z*lightUp.z);
         lightUp={lightUp.x/upLength,lightUp.y/upLength,lightUp.z/upLength};
         V shadowCenterWorld{HX,5.f,HZ};
+        if(std::hypot(pos.x-HX,pos.z-HZ)>32)
+            shadowCenterWorld={std::round(pos.x),std::round(pos.y),std::round(pos.z)};
         constexpr float shadowRadius=48.f,shadowDepthRange=100.f;
         constexpr float shadowMapResolution=2048.f;
         float shadowData[5][4]={{shadowCenterWorld.x,shadowCenterWorld.y,shadowCenterWorld.z,1},
             {lightRight.x,lightRight.y,lightRight.z,0},{lightUp.x,lightUp.y,lightUp.z,0},
             {lightForward.x,lightForward.y,lightForward.z,0},
             {1.f/shadowRadius,1.f/shadowDepthRange,.0015f,1.f/shadowMapResolution}};
-        float shadowCamera[52+grassContactCount*4+160];std::memcpy(shadowCamera,camera,sizeof(camera));
+        float shadowCamera[cameraFloats];std::memcpy(shadowCamera,camera,sizeof(camera));
         shadowCamera[0]=shadowCenterWorld.x;shadowCamera[1]=shadowCenterWorld.y;shadowCamera[2]=shadowCenterWorld.z;
         shadowCamera[4]=lightRight.x;shadowCamera[5]=lightRight.y;shadowCamera[6]=lightRight.z;
         shadowCamera[8]=lightUp.x;shadowCamera[9]=lightUp.y;shadowCamera[10]=lightUp.z;
@@ -970,17 +1249,18 @@ public:
         if(!shadowPass){SDL_Log("Sun shadow pass failed: %s",SDL_GetError());SDL_CancelGPUCommandBuffer(cmd);return false;}
         SDL_BindGPUGraphicsPipeline(shadowPass,shadowPipeline);
         SDL_GPUBufferBinding shadowBinding{};shadowBinding.buffer=vertices;SDL_BindGPUVertexBuffers(shadowPass,0,&shadowBinding,1);
-        SDL_DrawGPUPrimitives(shadowPass,sheepStart-groundCount,1,groundCount,0);
-        SDL_DrawGPUPrimitives(shadowPass,doorCount,1,staticCount,0);
-        SDL_DrawGPUPrimitives(shadowPass,sheepCount,1,sheepStart,0);
-        SDL_DrawGPUPrimitives(shadowPass,playerShadowCount,1,playerShadowStart,0);
+        SDL_DrawGPUPrimitives(shadowPass,scene.sheepStart-scene.terrainCount,1,scene.terrainCount,0);
+        SDL_DrawGPUPrimitives(shadowPass,scene.doorCount,1,scene.staticCount,0);
+        SDL_DrawGPUPrimitives(shadowPass,scene.sheepCount,1,scene.sheepStart,0);
+        SDL_DrawGPUPrimitives(shadowPass,playerShadowCount,1,scene.playerShadowStart,0);
+        drawTerrainTiles(shadowPass,pos,84);
         SDL_EndGPURenderPass(shadowPass);
         // A separate perspective shadow pass follows the player's flashlight.
         // Offset the emitter from the eye so occluders cast visible shadows.
         V forward{sy*cp,sp,-cy*cp},right{cy,0,sy},up{-sy*sp,cp,cy*sp};
         V offset=plus(plus(times(right,.36f),times(up,-.265f)),times(forward,.28f));
         V lightPos=plus(pos,offset);
-        if(flashlightOn){
+        if(frame.beamOn){
             V hit,n;
             float reach=std::sqrt(.36f*.36f+.265f*.265f+.28f*.28f);
             if(raycastWorld(pos,unit(offset),house,SIZE_MAX,SIZE_MAX,reach+.08f,hit,n)){
@@ -993,14 +1273,14 @@ public:
         V flashRight=unit(cross(flashForward,up)),flashUp=cross(flashRight,flashForward);
         constexpr float flashNear=.08f,flashDepth=32.f,flashScale=1.7320508f;
         const float depthA=flashDepth/(flashDepth-flashNear),depthB=flashNear*depthA;
-        if(flashlightOn){
+        if(frame.beamOn){
             constexpr float flashRadius=15.f;
             float flashShadowData[5][4]={{lightPos.x,lightPos.y,lightPos.z,1},
                 {flashRight.x,flashRight.y,flashRight.z,0},
                 {flashUp.x,flashUp.y,flashUp.z,0},
                 {flashForward.x,flashForward.y,flashForward.z,0},
                 {1.f/flashRadius,1.f/flashDepth,.0025f,1.f/1024.f}};
-            float flashCamera[52+grassContactCount*4+160];std::memcpy(flashCamera,camera,sizeof(camera));
+            float flashCamera[cameraFloats];std::memcpy(flashCamera,camera,sizeof(camera));
             flashCamera[0]=lightPos.x;flashCamera[1]=lightPos.y;flashCamera[2]=lightPos.z;
             flashCamera[4]=flashRight.x;flashCamera[5]=flashRight.y;flashCamera[6]=flashRight.z;
             flashCamera[8]=flashUp.x;flashCamera[9]=flashUp.y;flashCamera[10]=flashUp.z;
@@ -1019,13 +1299,14 @@ public:
             if(!flashPass){SDL_Log("Flashlight shadow pass failed: %s",SDL_GetError());SDL_CancelGPUCommandBuffer(cmd);return false;}
             SDL_BindGPUGraphicsPipeline(flashPass,shadowPipeline);
             SDL_BindGPUVertexBuffers(flashPass,0,&shadowBinding,1);
-            SDL_DrawGPUPrimitives(flashPass,groundCount,1,0,0);
-            SDL_DrawGPUPrimitives(flashPass,sheepStart-groundCount,1,groundCount,0);
-            SDL_DrawGPUPrimitives(flashPass,doorCount,1,staticCount,0);
-            SDL_DrawGPUPrimitives(flashPass,sheepCount,1,sheepStart,0);
+            SDL_DrawGPUPrimitives(flashPass,scene.terrainCount,1,0,0);
+            SDL_DrawGPUPrimitives(flashPass,scene.sheepStart-scene.terrainCount,1,scene.terrainCount,0);
+            SDL_DrawGPUPrimitives(flashPass,scene.doorCount,1,scene.staticCount,0);
+            SDL_DrawGPUPrimitives(flashPass,scene.sheepCount,1,scene.sheepStart,0);
             // The camera proxy would block the player's own beam.
-            if(!magazines.drops.empty())
-                SDL_DrawGPUPrimitives(flashPass,magazines.count,Uint32(magazines.drops.size()),magazines.start,0);
+            if(!scene.magazines.drops.empty())
+                SDL_DrawGPUPrimitives(flashPass,scene.magazines.count,Uint32(scene.magazines.drops.size()),scene.magazines.start,0);
+            drawTerrainTiles(flashPass,pos,35);
             SDL_EndGPURenderPass(flashPass);
         }
         SDL_PushGPUVertexUniformData(cmd,0,camera,sizeof(camera));
@@ -1038,29 +1319,51 @@ public:
         SDL_GPUDepthStencilTargetInfo d{};d.texture=depth;d.clear_depth=1;
         d.load_op=SDL_GPU_LOADOP_CLEAR;d.store_op=SDL_GPU_STOREOP_DONT_CARE;
         d.stencil_load_op=SDL_GPU_LOADOP_DONT_CARE;d.stencil_store_op=SDL_GPU_STOREOP_DONT_CARE;d.cycle=true;
-        float lighting[409][4]={{HX,0,HZ,dayPhase},{pos.x,pos.y,pos.z,waterTime}};
-        for(int i=0;i<8;++i){
+        // Match the Lighting cbuffer. Each light has up to 24 box occluders.
+        constexpr int lampCount=std::size(houseLamps);
+        constexpr int sunSlot=2+lampCount, counts=sunSlot+1, lower=counts+lampCount;
+        constexpr int upper=lower+24*lampCount, beam=upper+24*lampCount;
+        constexpr int ripples=beam+5, rocks=ripples+8, shadowParams=rocks+12;
+        float lighting[shadowParams+2][4]={{HX,0,HZ,frame.dayPhase},{pos.x,pos.y,pos.z,frame.elapsed}};
+        for(int i=0;i<lampCount;++i){
             auto& l=lighting[i+2];
             l[0]=houseLamps[i].x;l[1]=houseLamps[i].y+.29f;l[2]=houseLamps[i].z;
-            l[3]=l[2]>4.78f?1.35f:2.65f;
+            l[3]=l[2]>4.78f?1.35f:(i==8?1.45f:2.65f);
         }
-        lighting[10][0]=sun.x;lighting[10][1]=sun.y;lighting[10][2]=sun.z;lighting[10][3]=(sunShadows?0.f:1.f)+(grassTexture?0.f:2.f);
+        lighting[sunSlot][0]=sun.x;lighting[sunSlot][1]=sun.y;lighting[sunSlot][2]=sun.z;lighting[sunSlot][3]=(sunShadows?0.f:1.f)+(grassTexture?0.f:2.f);
         auto setLightVector=[&](int slot,V v){
             lighting[slot][0]=v.x;lighting[slot][1]=v.y;lighting[slot][2]=v.z;
         };
-        setLightVector(403,flashForward);
-        lighting[403][3]=flashlightOn?1.f:0.f;
-        setLightVector(404,lightPos);
-        setLightVector(405,flashRight);
-        setLightVector(406,flashUp);
-        setLightVector(407,flashForward);
-        lighting[408][0]=flashScale;
-        lighting[408][1]=depthA;
-        lighting[408][2]=depthB;
-        lighting[408][3]=1.f/1024.f;
+        setLightVector(shadowParams+1,TownRoute::origin);
+        setLightVector(beam+0,flashForward);
+        lighting[beam][3]=frame.beamOn?1.f:0.f;
+        setLightVector(beam+1,lightPos);
+        setLightVector(beam+2,flashRight);
+        setLightVector(beam+3,flashUp);
+        setLightVector(beam+4,flashForward);
+        std::memcpy(lighting[ripples],spray,32*sizeof(float));
+        // Select only nearby surface-breaking rocks. The falloff hides changes
+        // in the active set while moving between tiles.
+        auto addWake=[&](const Rivers::Rock& rock){
+            float dx=pos.x-rock.x,dz=pos.z-rock.z,d2=dx*dx+dz*dz;
+            if(d2>=400)return;
+            float weight=1.f/(1+d2);
+            int slot=rocks;
+            for(int j=rocks+1;j<shadowParams;++j)if(lighting[j][3]<lighting[slot][3])slot=j;
+            if(weight>lighting[slot][3]){
+                setLightVector(slot,{rock.x,rock.z,rock.radius});
+                lighting[slot][3]=weight;
+            }
+        };
+        for(auto rock:Rivers::creekRocks)addWake(rock);
+        for(auto& entry:tiles)for(auto rock:entry.second.rocks)addWake(rock);
+        lighting[shadowParams][0]=flashScale;
+        lighting[shadowParams][1]=depthA;
+        lighting[shadowParams][2]=depthB;
+        lighting[shadowParams][3]=1.f/1024.f;
         // Select nearby opaque collision proxies for each lamp. All coordinates
         // are house-local, matching the existing indoor lighting shader.
-        for(int k=0;k<8;++k){
+        for(int k=0;k<lampCount;++k){
             const auto& l=lighting[k+2];
             struct Candidate { Block b; float distance; };
             std::vector<Candidate> candidates;
@@ -1079,7 +1382,7 @@ public:
             int count=0;
             auto pack=[&](const Block& b){
                 int index=k*24+count++;
-                auto& lo=lighting[19+index];auto& hi=lighting[211+index];
+                auto& lo=lighting[lower+index];auto& hi=lighting[upper+index];
                 lo[0]=b.x;lo[1]=b.y;lo[2]=b.z;
                 hi[0]=b.x+b.w;hi[1]=b.y+b.h;hi[2]=b.z+b.d;
             };
@@ -1088,7 +1391,7 @@ public:
                 pack(player);
             }
             for(const auto& candidate:candidates){if(count>=24)break;pack(candidate.b);}
-            lighting[11+k][0]=float(count);
+            lighting[counts+k][0]=float(count);
         }
         SDL_PushGPUFragmentUniformData(cmd,0,lighting,sizeof(lighting));
         auto* pass=SDL_BeginGPURenderPass(cmd,&color,1,&d);
@@ -1099,11 +1402,13 @@ public:
         SDL_BindGPUVertexBuffers(pass,0,&binding,1);
         SDL_DrawGPUPrimitives(pass,3,1,skyStart,0);
         SDL_BindGPUGraphicsPipeline(pass,solid);
-        SDL_DrawGPUPrimitives(pass,groundCount,1,0,0);
-        if(wire&&lines)SDL_BindGPUGraphicsPipeline(pass,lines);
-        SDL_DrawGPUPrimitives(pass,sheepStart-groundCount,1,groundCount,0);
-        SDL_DrawGPUPrimitives(pass,doorCount,1,staticCount,0);
-        SDL_DrawGPUPrimitives(pass,sheepCount,1,sheepStart,0);
+        SDL_DrawGPUPrimitives(pass,scene.terrainCount,1,0,0);
+        drawTerrainTiles(pass,pos,128);
+        SDL_BindGPUVertexBuffers(pass,0,&binding,1);
+        if(frame.wire&&lines)SDL_BindGPUGraphicsPipeline(pass,lines);
+        SDL_DrawGPUPrimitives(pass,scene.sheepStart-scene.terrainCount,1,scene.terrainCount,0);
+        SDL_DrawGPUPrimitives(pass,scene.doorCount,1,scene.staticCount,0);
+        SDL_DrawGPUPrimitives(pass,scene.sheepCount,1,scene.sheepStart,0);
         // User-selected picture pixels are a dynamic world-space mesh on the frame canvas.
         if(pictureVertexCount){
             SDL_BindGPUGraphicsPipeline(pass,solid);
@@ -1120,32 +1425,44 @@ public:
             SDL_DrawGPUPrimitives(pass,bulletHoleVertexCount,1,0,0);
             SDL_BindGPUVertexBuffers(pass,0,&binding,1);
         }
-        if(!magazines.drops.empty()){
+        if(!scene.magazines.drops.empty()){
             SDL_BindGPUGraphicsPipeline(pass,solid);
-            SDL_DrawGPUPrimitives(pass,magazines.count,Uint32(magazines.drops.size()),magazines.start,0);
+            SDL_DrawGPUPrimitives(pass,scene.magazines.count,Uint32(scene.magazines.drops.size()),scene.magazines.start,0);
         }
+        if(flyingCount)
+            SDL_DrawGPUPrimitives(pass,scene.arrowCount,flyingCount,scene.arrowStart,0);
+        if(scene.school.count)
+            SDL_DrawGPUPrimitives(pass,scene.school.vertices,scene.school.count,scene.school.first,0);
+        SDL_DrawGPUPrimitives(pass,scene.waterFX.count,8,scene.waterFX.start,0);
         // Draw glass after opaque geometry, farthest first, keeping opaque depth testing.
         binding.buffer=vertices;
         SDL_BindGPUVertexBuffers(pass,0,&binding,1);
         SDL_BindGPUGraphicsPipeline(pass,glassPipeline);
+        drawTerrainTiles(pass,pos,128,true);
+        SDL_BindGPUVertexBuffers(pass,0,&binding,1);
         auto panes=glassRanges;
         auto distance=[&](const GlassRange& p){V d=sub(p.center,pos);return d.x*d.x+d.y*d.y+d.z*d.z;};
         std::sort(panes.begin(),panes.end(),[&](const GlassRange& a,const GlassRange& b){return distance(a)>distance(b);});
         for(const auto& pane:panes)SDL_DrawGPUPrimitives(pass,pane.count,1,pane.first,0);
         // Clear depth only, preserving scene color, for a self-occluding view model.
-        if(swordCount||rifleCount||flashlightCount){
+        if(swordCount||rifleCount||flashlightCount||frame.showBow){
             SDL_EndGPURenderPass(pass);
             color.load_op=SDL_GPU_LOADOP_LOAD;
             d.load_op=SDL_GPU_LOADOP_CLEAR;
             pass=SDL_BeginGPURenderPass(cmd,&color,1,&d);
             SDL_BindGPUGraphicsPipeline(pass,solid);
             SDL_BindGPUVertexBuffers(pass,0,&binding,1);
-            if(flashlightCount)SDL_DrawGPUPrimitives(pass,flashlightCount,1,flashlightStart,0);
-            if(swordCount)SDL_DrawGPUPrimitives(pass,swordCount,1,swordStart,0);
-            if(rifleCount)SDL_DrawGPUPrimitives(pass,rifleCount,1,rifleStart,0);
-            if(rifleCount && magazines.count && (reloadPose<=MagazineEffects::release || reloadPose>=.35f))
-                SDL_DrawGPUPrimitives(pass,magazines.count,1,magazines.start+magazines.count,0);
-            if(rifleCount&&flashCount)SDL_DrawGPUPrimitives(pass,flashCount,1,flashStart,0);
+            if(frame.showBow && scene.bowCount){
+                SDL_DrawGPUPrimitives(pass,scene.bowCount,1,scene.bowStart,0);
+                if(weapon.release<=0 && scene.arrowCount)
+                    SDL_DrawGPUPrimitives(pass,scene.arrowCount,1,scene.arrowStart+scene.arrowCount,0);
+            }
+            if(flashlightCount)SDL_DrawGPUPrimitives(pass,flashlightCount,1,scene.flashlightStart,0);
+            if(swordCount)SDL_DrawGPUPrimitives(pass,swordCount,1,scene.swordStart,0);
+            if(rifleCount)SDL_DrawGPUPrimitives(pass,rifleCount,1,scene.rifleStart,0);
+            if(rifleCount && scene.magazines.count && (reloadPose<=MagazineEffects::release || reloadPose>=.35f))
+                SDL_DrawGPUPrimitives(pass,scene.magazines.count,1,scene.magazines.start+scene.magazines.count,0);
+            if(rifleCount&&flashCount)SDL_DrawGPUPrimitives(pass,flashCount,1,scene.flashStart,0);
         }
         if(uiBytes){
             SDL_BindGPUGraphicsPipeline(pass,uiPipeline);

@@ -1,12 +1,12 @@
 // SDL_ttf nameplate baked into the static world mesh at startup.
 // Rasterized glyph coverage is converted to colored quad runs, so the existing
 // SDL_GPU vertex-color renderer needs no texture/sampler or new shader.
-#include <SDL3_ttf/SDL_ttf.h>
+#include "fonts.h"
 #include <filesystem>
 #include <cstdlib>
 #include <string>
 namespace fs=std::filesystem;
-static std::vector<fs::path> gameFontPaths(){
+std::vector<fs::path> gameFontPaths(){
     std::vector<fs::path> fonts;
     auto scan=[&](const fs::path& root){
         std::error_code ec;

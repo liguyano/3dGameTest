@@ -4,7 +4,7 @@
 #include <string>
 #include <limits>
 
-bool loadGLB(const char* path,float x,float y,float z,float scale,bool collision=true,bool zombieParts=false,bool separateMagazine=false){
+bool loadGLB(const char* path,float x,float y,float z,float scale,bool collision,bool monsterParts,bool separateMagazine){
     cgltf_options opt{};cgltf_data* data=nullptr;
     const unsigned char* packedBytes=nullptr;
     size_t packedSize=0;
@@ -37,13 +37,13 @@ bool loadGLB(const char* path,float x,float y,float z,float scale,bool collision
         bool skip=separateMagazine && node->name && std::strncmp(node->name,"magazine",8)==0;
         if(node->mesh && !skip){
             float part=0;
-            if(zombieParts){
+            if(monsterParts){
                 std::string n=node->name?node->name:"";
                 part=10;
                 if(n=="left_thigh"||n=="left_shin"||n=="left_boot"||n=="knee_patch")part=11;
                 if(n=="right_thigh"||n=="right_shin"||n=="right_boot")part=12;
-                if(n=="left_upper_arm"||n=="left_forearm"||n=="left_hand")part=13;
-                if(n=="right_upper_arm"||n=="right_forearm"||n=="right_hand")part=14;
+                if(n=="left_upper_arm"||n=="left_forearm"||n=="left_hand"||n=="left_wing")part=13;
+                if(n=="right_upper_arm"||n=="right_forearm"||n=="right_hand"||n=="right_wing")part=14;
             }
             float m[16];cgltf_node_transform_world(node,m);
             for(size_t k=0;k<node->mesh->primitives_count;++k){

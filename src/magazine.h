@@ -22,7 +22,7 @@ struct MagazineEffects {
     }
     static PropPose gun(float t,float kick){
         float lift=ease(0,.22f,t)*(1-ease(.76f,1,t));
-        float a=.73f*lift,b=.09f*kick-.23f*lift;
+        float a=.73f*lift,b=-.09f*kick-.23f*lift;
         float s=std::sin(a),c=std::cos(a),h=std::sin(b),k=std::cos(b);
         PropPose pose{{c,0,-s},{s*h,k,c*h},{s*k,-h,c*k},
                       {.29f-.10f*lift,-.24f+.15f*lift,.90f-.08f*kick-.09f*lift}};

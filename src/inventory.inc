@@ -1,4 +1,6 @@
 // Inventory model and resolution-independent screen-space UI geometry.
+#include "fonts.h"
+#include "furniture.h"
 #include <array>
 #include <cstdio>
 #include <string>
@@ -95,9 +97,10 @@ class Inventory {
         return textCache.emplace(std::move(key),std::move(result)).first->second;
     }
     const char* name(int id)const{
-        switch(id){case 1:return "WOOD";case 2:return "STONE";case 3:return "APPLE";case 4:return "SWORD";case 5:return "WOOL";case 6:return "BREAD";case 7:return "RIFLE";case 8:return "FLASHLIGHT";default:return "EMPTY";}
+        if(Furniture::item(id))return Furniture::names[id-Furniture::firstId];
+        switch(id){case 1:return "WOOD";case 2:return "STONE";case 3:return "APPLE";case 4:return "SWORD";case 5:return "WOOL";case 6:return "BREAD";case 7:return "RIFLE";case 8:return "FLASHLIGHT";case 9:return "BOW";default:return "EMPTY";}
     }
-    int limit(int id)const{return (id==4||id==7||id==8)?1:64;}
+    int limit(int id)const{return (id==4||id==7||id==8||id==9||Furniture::item(id))?1:64;}
     Rect slotRect(int i)const{
         if(i<9)return {246.f+52*i,474,48,48};
         return {246.f+52*((i-9)%9),154.f+52*((i-9)/9),48,48};
@@ -174,26 +177,7 @@ class Inventory {
         // this frame's UI geometry would exceed the renderer's vertex budget.
         for(;*s;++s,x+=6*p){const char* g=glyph(*s>='a'&&*s<='z'?*s-32:*s);for(int j=0;j<7;++j)for(int i=0;i<5;++i)if(g[j*5+i]=='1')rect(x+i*p,y+j*p,p,p,color);}
     }
-    void icon(int id,float x,float y){
-        const V brown{.45f,.25f,.12f},tan{.76f,.50f,.24f},gray{.55f,.58f,.59f},light{.82f,.84f,.81f};
-        switch(id){
-        case 1:rect(x+3,y+8,28,19,brown);rect(x+3,y+8,8,19,tan);rect(x+12,y+11,19,3,tan);rect(x+12,y+20,19,2,tan);break;
-        case 2:rect(x+6,y+9,23,21,gray);rect(x+10,y+5,15,5,light);rect(x+6,y+9,5,17,light);rect(x+16,y+22,13,8,{.32f,.35f,.36f});break;
-        case 3:rect(x+8,y+10,21,21,{.76f,.12f,.10f});rect(x+4,y+14,29,12,{.86f,.20f,.15f});rect(x+17,y+4,3,7,brown);rect(x+20,y+4,9,4,{.28f,.60f,.23f});break;
-        case 4:for(int i=0;i<6;++i)rect(x+8+i*4,y+23-i*4,7,7,light);rect(x+4,y+21,14,4,tan);rect(x+9,y+26,4,9,brown);break;
-        case 5:rect(x+5,y+10,26,19,light);rect(x+10,y+5,16,7,{.96f,.94f,.87f});rect(x+9,y+13,8,8,{.95f,.94f,.90f});break;
-        case 8:
-            rect(x+2,y+13,24,11,{.14f,.17f,.20f});
-            rect(x+3,y+14,20,2,gray);
-            for(int k=0;k<4;++k)rect(x+5+3*k,y+17,1,6,gray);
-            rect(x+15,y+11,6,3,{1,.62f,.16f});
-            rect(x+22,y+10,5,17,gray);rect(x+26,y+8,9,21,{.17f,.22f,.26f});
-            rect(x+27,y+9,2,19,{1,.62f,.16f});rect(x+34,y+10,3,17,{1,.96f,.7f});
-            break;
-        case 7:rect(x+1,y+12,29,6,gray);rect(x+4,y+16,10,5,{.27f,.29f,.31f});rect(x+14,y+18,5,11,gray);rect(x+28,y+13,8,3,light);rect(x+14,y+8,9,4,gray);break;
-        case 6:rect(x+4,y+11,28,17,tan);rect(x+8,y+7,20,7,{.89f,.65f,.32f});for(int i=0;i<3;++i)rect(x+9+7*i,y+12,3,8,{.96f,.79f,.46f});break;
-        }
-    }
+#include "item_icons.inc"
     void stack(ItemStack s,float x,float y){
         if(!s.id)return;
         icon(s.id,x+6,y+3);
@@ -230,7 +214,7 @@ public:
                 if(bits[5*j+i]=='1')paint(x+i*k,(2.5f-j)*k,k,k);
         }
     }
-    void drawInteraction(const char* label,bool watching=false){
+    void drawInteraction(const char* label,bool watching=false,bool killed=false,float kick=0){
         float dy=watching?63.f:0.f;
         const V gold{1,.81f,.49f},ink{.075f,.065f,.055f};
         constexpr float size=1.8f;
@@ -255,13 +239,15 @@ public:
             text(31,y+8,reply.empty()?"/time   /time night   /time 18:30":reply.c_str(),1.65f,gold);
         }
     }
-    enum class WorldAction { Spawn, House, Farm, Flight, Preset, Adjust, Close };
+    enum class WorldAction { Spawn, House, Town, Farm, Explore, Flight, Preset, Adjust, Close };
     struct WorldButton { Rect box; const char* label; WorldAction action; int minutes; };
     inline static constexpr WorldButton worldButtons[]={
-        {{210,169,190,42},"SPAWN",WorldAction::Spawn,0},
-        {{210,221,190,42},"HOUSE",WorldAction::House,0},
-        {{210,273,190,42},"FARMLAND",WorldAction::Farm,0},
-        {{210,350,190,42},"FLIGHT",WorldAction::Flight,0},
+        {{210,169,190,36},"SPAWN",WorldAction::Spawn,0},
+        {{210,210,190,36},"HOUSE",WorldAction::House,0},
+        {{210,251,190,36},"FARMLAND",WorldAction::Farm,0},
+        {{210,292,190,36},"EXPLORE",WorldAction::Explore,0},
+        {{210,333,190,36},"FLIGHT",WorldAction::Flight,0},
+        {{210,374,190,36},"TOWN",WorldAction::Town,0},
         {{440,169,150,42},"SUNRISE",WorldAction::Preset,360},
         {{600,169,150,42},"DAY",WorldAction::Preset,540},
         {{440,221,150,42},"NOON",WorldAction::Preset,720},
@@ -333,9 +319,29 @@ public:
     ~Inventory(){shutdownText();}
     Inventory(const Inventory&)=delete;
     Inventory& operator=(const Inventory&)=delete;
-    Inventory(){items[0]={4,1};items[1]={1,24};items[2]={2,16};items[3]={3,5};items[4]={6,3};items[5]={7,1};items[6]={8,1};items[9]={5,12};items[10]={1,32};}
+    Inventory(){items[0]={4,1};items[1]={1,24};items[2]={2,16};items[3]={3,5};items[4]={6,3};items[5]={7,1};items[6]={8,1};items[7]={9,1};items[9]={5,12};items[10]={1,32};}
+    int selectedId() const {return items[selected].id;}
+    bool storeFurniture(int id){
+        for(auto& slot:items)if(!slot.id){
+            slot={id,1};
+            return true;
+        }
+        return false;
+    }
+    void consumeFurniture(){if(Furniture::item(selectedId()))items[selected]={};}
+    void pickupBar(float progress){
+        rect(431,290,98,9,{.07f,.055f,.04f},.93f);
+        rect(433,292,94,5,{.31f,.25f,.18f});
+        rect(433,292,94*std::clamp(progress,0.f,1.f),5,{1.f,.78f,.35f});
+    }
+    void furnitureHint(const std::string& label){
+        float w=24+9*label.size();
+        rect(480-w*.5f,355,w,28,{.075f,.065f,.055f},.88f);
+        text(492-w*.5f,364,label.c_str(),1.5f,{1,.81f,.49f});
+    }
     bool swordEquipped() const {return items[selected].id==4 && items[selected].count>0;}
     bool flashlightEquipped() const {return items[selected].id==8 && items[selected].count>0;}
+    bool bowEquipped() const {return items[selected].id==9 && items[selected].count>0;}
     bool rifleEquipped() const {return items[selected].id==7 && items[selected].count>0;}
     void select(int i){selected=(i+9)%9;}
     void scroll(int delta){select(selected-delta);}
@@ -358,7 +364,7 @@ public:
         }else if(held.id&&s.id==held.id){int n=std::min(held.count,limit(s.id)-s.count);s.count+=n;held.count-=n;if(!held.count)held={};}
         else std::swap(s,held);
     }
-    const std::vector<Vertex>& draw(int w,int h,int rounds=0,int reserve=0,bool reloading=false,bool hit=false,bool flashlightOn=false,bool watching=false){
+    const std::vector<Vertex>& draw(int w,int h,int rounds=0,int reserve=0,bool reloading=false,bool hit=false,bool flashlightOn=false,bool watching=false,bool killed=false,float kick=0,float bowDraw=0){
         layout(w,h);mesh.clear();
         V gold{.73f,.56f,.31f},rim{.36f,.27f,.19f},dark{.16f,.13f,.10f},paper{.91f,.82f,.65f};
         if(open){
@@ -370,9 +376,30 @@ public:
             text(246,373,"B / ESC CLOSE",1.5f,paper);
             if(hover>=0&&items[hover].id){text(246,396,name(items[hover].id),2,paper);}
         }else{
-            if(!watching){rect(473,269,14,2,paper);rect(479,263,2,14,paper);}
+            if(!watching&&rifleEquipped()){
+                float gap=3+5*kick;
+                rect(479,269,2,2,paper);
+                for(float side:{-1.f,1.f}){
+                    float offset=side*(gap+2);
+                    rect(478+offset,269.3f,4,1.4f,paper);
+                    rect(479.3f,268+offset,1.4f,4,paper);
+                }
+            }else if(!watching){rect(473,269,14,2,paper);rect(479,263,2,14,paper);}
+            if(hit&&!watching){
+                V marker=killed?V{1,.19f,.09f}:V{1,.86f,.43f};
+                for(float dx:{-1.f,1.f})for(float dy:{-1.f,1.f})
+                    for(int j=5;j<(killed?13:10);++j)rect(479+j*dx,269+j*dy,2,2,marker);
+            }
             text(246,453,name(items[selected].id),1.5f,paper);
             text(624,453,"B INVENTORY",1.5f,paper);
+            if(bowEquipped()&&!watching){
+                text(744,480,"HOLD LMB TO DRAW",1.5f,paper);
+                text(744,502,"RELEASE TO FIRE",1.5f,paper);
+                if(bowDraw>0){
+                    rect(448,295,64,6,dark);
+                    rect(450,297,60*bowDraw,2,bowDraw>=1?V{.55f,1,.48f}:gold);
+                }
+            }
             if(flashlightEquipped()){
                 text(744,480,flashlightOn?"LIGHT ON":"LIGHT OFF",1.5f,paper);
                 text(744,502,"F / CLICK",1.5f,paper);
@@ -381,7 +408,6 @@ public:
                 char ammo[64];std::snprintf(ammo,sizeof(ammo),"AMMO %d / %d",rounds,reserve);
                 text(744,480,ammo,1.5f,paper);
                 text(744,502,reloading?"RELOADING":"R RELOAD",1.5f,paper);
-                if(hit){rect(470,260,6,2,{1,.7f,.2f});rect(484,278,6,2,{1,.7f,.2f});rect(484,260,6,2,{1,.7f,.2f});rect(470,278,6,2,{1,.7f,.2f});}
             }
         }
         frame({238,466,480,64},rim,dark,3);

@@ -14,7 +14,15 @@ cmake --build build -j 8
 
 The console logs the SDL_GPU backend and uploaded vertex count. Controls: WASD, mouse, Space jump, Shift sprint, H house, E door, P world menu (teleport, flight, time presets and hour/minute adjustment), Space/Ctrl fly up/down, R reload, Escape settings (including wireframe). The world clock pauses while the P menu is open. Turning flight off returns you to the house. Close the window to quit.
 
-This is an experimental Windows renderer; no textures, shadow maps or performance benchmark yet.
+## Combat
+
+Select the rifle (slot 6 in the initial hotbar). Hold left click to fire, hold right click to aim and press R to reload. Gold hit markers confirm damage and red markers indicate a defeat. The sword uses the same line-of-sight checks. Zombies, slimes, bats and rock golems patrol the meadow, farm and wilds. They respawn after 16 seconds once the player leaves their home area.
+
+## Exploring the countryside
+
+Follow the lane east past the original terraces or choose **P ¡ú Explore** to visit successive points on the trail. Use **P ¡ú Spawn** to return. The home area is fixed. Outside it, the game streams 32 m tiles of rolling farmland, mountains and woodland around the player. Terrain and scenery regenerate from the same seed on return.
+
+Each launch picks a new world seed and prints it to the console. To revisit a landscape, set `$env:GAME_WORLD_SEED = "1776"` in PowerShell before starting the game. Use `Remove-Item Env:GAME_WORLD_SEED` to restore random seeds.
 
 
 ## Asset pack (game.pak)

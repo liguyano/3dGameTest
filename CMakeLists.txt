@@ -35,7 +35,19 @@ endif()
 if(NOT WIN32)
     message(FATAL_ERROR "This SDL_GPU test currently targets Windows Direct3D 12.")
 endif()
-add_executable(3dGameTest src/main.cpp)
+add_executable(3dGameTest
+    src/main.cpp
+    src/game.cpp
+    src/player.cpp
+    src/scene.cpp
+    src/furniture.cpp
+    src/world.cpp
+    src/geometry.cpp
+    src/ballistics.cpp
+    src/livestock.cpp
+    src/combat.cpp
+    src/fish.cpp
+)
 target_compile_definitions(3dGameTest PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
 target_link_libraries(3dGameTest PRIVATE SDL3::SDL3)
 if(WIN32 AND EXISTS "${SDL3_BUNDLED_PREFIX}/bin/SDL3.dll")
@@ -96,6 +108,9 @@ target_compile_features(asset_packer PRIVATE cxx_std_17)
 set_target_properties(asset_packer PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/tools")
 add_dependencies(3dGameTest asset_packer)
+# Re-run the post-link packer when an asset changes without a C++ edit.
+file(GLOB_RECURSE GAME_PACK_INPUTS CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/assets/*")
+set_property(TARGET 3dGameTest APPEND PROPERTY LINK_DEPENDS "${GAME_PACK_INPUTS}")
 
 option(GAME_COPY_LOOSE_ASSETS "Also copy loose assets beside the executable (development fallback)" OFF)
 add_custom_command(TARGET 3dGameTest POST_BUILD

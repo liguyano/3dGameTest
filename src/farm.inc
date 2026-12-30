@@ -52,7 +52,7 @@ void water(){
     for(int x=west;x<east;++x){
         if(crossing(x+.5f))continue;
         Uint32 first=Uint32(sceneVertices.size());
-        meshColor(.12f,.36f,.38f);
+        meshColor(.13f,.29f,0);
         float a=float(x),b=a+1;
         quad({a,-.064f,1.25f},{a,-.064f,2.8f},{b,-.064f,2.8f},{b,-.064f,1.25f});
         for(size_t i=first;i<sceneVertices.size();++i)sceneVertices[i].part=7;
